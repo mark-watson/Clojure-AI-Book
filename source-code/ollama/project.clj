@@ -5,5 +5,10 @@
             :url "https://www.eclipse.org/legal/epl-2.0/"}
   :dependencies [[org.clojure/clojure "1.11.1"]
                  [clj-http "3.12.3"]
-                 [org.clojure/data.json "2.4.0"]]
-  :repl-options {:init-ns ollama-api.core})
+                 [org.clojure/data.json "2.4.0"]
+                 [org.clojure/spec.alpha "0.3.218"]]
+  :profiles {:dev {:dependencies [[org.clojure/test.check "1.1.1"]]}}
+  :repl-options {:init-ns ollama-api.core}
+  :test-paths ["test"]
+  :main examples.example
+  :aot [examples.example])

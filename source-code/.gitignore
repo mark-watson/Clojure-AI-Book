@@ -2,3 +2,4 @@
 target
 .lein-failures
 .cpcache
+.poolside
