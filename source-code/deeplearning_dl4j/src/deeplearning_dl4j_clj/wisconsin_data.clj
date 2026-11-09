@@ -31,9 +31,9 @@
 (def numClasses 2)
 
 
-(defn -main
-  "Using DL4J with Wisconsin data"
-  [& args]
+(defn train-and-evaluate
+  "Trains the DL4J network on Wisconsin cancer data and returns evaluation metrics."
+  []
   (let [recordReader (new CSVRecordReader)
         _ (. recordReader
              initialize
@@ -69,7 +69,9 @@
                      (.build)))
                (.build))
         model (new MultiLayerNetwork conf)
-        score-listener (ScoreIterationListener. 100)]
+        score-listener (ScoreIterationListener. 100)
+        correct (atom 0)
+        total (atom 0)]
     (. model init)
     (. model setListeners (list score-listener))
     (. model fit trainIter 10)
@@ -80,14 +82,25 @@
             predicted (. model output features false)]
         ;; 23 test samples in data/testing.csv:
         (doseq [i (range 0 46 2)]
-          (println
-            "target: [" (. labels getDouble i)
-            (. labels getDouble (+ i 1)) "]"
-            "predicted : ["
-            (format "%1.2f"
-                    (. predicted getDouble i))
-            (format "%1.2f"
-                    (. predicted getDouble
-                       (+ i 1))) "]")))))
+          (let [t0 (. labels getDouble i)
+                t1 (. labels getDouble (+ i 1))
+                p0 (. predicted getDouble i)
+                p1 (. predicted getDouble (+ i 1))]
+            (swap! total inc)
+            (when (= (> t0 t1) (> p0 p1))
+              (swap! correct inc))
+            (println
+              "target: [" t0 t1 "]"
+              "predicted : ["
+              (format "%1.2f" p0)
+              (format "%1.2f" p1) "]")))))
+    {:correct @correct
+     :total @total
+     :accuracy (if (pos? @total) (/ (double @correct) @total) 0.0)}))
+
+(defn -main
+  "Using DL4J with Wisconsin data"
+  [& args]
+  (train-and-evaluate)
   (shutdown-agents))
 

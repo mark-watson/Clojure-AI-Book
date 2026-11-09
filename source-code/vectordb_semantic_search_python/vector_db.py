@@ -9,7 +9,7 @@ def add_documents(collection_name, documents, metadatas, ids):
     """
     collection = client.get_or_create_collection(name=collection_name)
     # Ensure lists are passed as standard python lists (libpython-clj passes them as iterable collections)
-    collection.add(
+    collection.upsert(
         documents=list(documents),
         metadatas=list(metadatas),
         ids=list(ids)

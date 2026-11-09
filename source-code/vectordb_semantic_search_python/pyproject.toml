@@ -3,5 +3,7 @@ name = "vectordb-semantic-search"
 version = "0.1.0"
 requires-python = ">=3.12,<3.14"
 dependencies = [
-    "chromadb>=0.5.0",
+    "chromadb>=0.6.0",
+    "onnxruntime",
+    "tokenizers"
 ]

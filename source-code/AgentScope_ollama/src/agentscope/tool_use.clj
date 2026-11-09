@@ -25,7 +25,7 @@
            [java.io File])
   (:gen-class))
 
-(defn- weather-tool
+(defn weather-tool
   "Returns an AgentTool implementation for a stub weather lookup."
   []
   (reify AgentTool
@@ -40,7 +40,7 @@
       (let [city (get (.getInput param) "city")]
         (Mono/just (ToolResultBlock/text (str city " weather: Sunny, 25°C")))))))
 
-(defn- list-dir-tool
+(defn list-dir-tool
   "Returns an AgentTool that lists entries in a directory."
   []
   (reify AgentTool
@@ -62,7 +62,7 @@
                     (str "Error: not a directory: " path))]
         (Mono/just (ToolResultBlock/text names))))))
 
-(defn- read-file-tool
+(defn read-file-tool
   "Returns an AgentTool that reads a file, optionally limiting output to N lines."
   []
   (reify AgentTool
@@ -86,7 +86,7 @@
                           (str "Error reading file: " (.getMessage e))))]
         (Mono/just (ToolResultBlock/text content))))))
 
-(defn- recursive-file-search-tool
+(defn recursive-file-search-tool
   "Returns an AgentTool that recursively searches for files matching a search string."
   []
   (reify AgentTool
@@ -119,7 +119,7 @@
           (catch Exception e
             (Mono/just (ToolResultBlock/text (str "Error searching: " (.getMessage e))))))))))
 
-(defn- math-eval-tool
+(defn math-eval-tool
   "Returns an AgentTool that evaluates a simple arithmetic expression."
   []
   (reify AgentTool
@@ -165,7 +165,7 @@
                   (.baseUrl "http://localhost:11434")
                   (.build))
 
-          ;; Register all five tools via the AgentTool interface —
+          ;; Register all five tools via the AgentTool interface:
           ;; no @Tool / @ToolParam annotations required.
           toolkit (doto (Toolkit.)
                     (.registerAgentTool (weather-tool))

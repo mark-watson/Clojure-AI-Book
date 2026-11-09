@@ -1,17 +1,20 @@
 (ns knowledge-graph-navigator-clj.sparql
-  (:require [clj-http.client :as client])
-  (:require clojure.stacktrace)
-  (:require [cemerick.url :refer (url-encode)])
-  (:require [clojure.data.csv :as csv])
-  (:require [semantic-web-jena-clj.core :as jena]))
+  (:require [clj-http.client :as client]
+            [clojure.stacktrace]
+            [clojure.data.csv :as csv]
+            [semantic-web-jena-clj.core :as jena])
+  (:import [java.net URLEncoder]))
 
 ;; Copied from https://github.com/mark-watson/clj-sparql
 
 (def USE-LOCAL-GRAPHDB false)
 (def USE-CACHING true)                                      ;; use Jena wrapper
 
+(defn- url-encode [s]
+  (URLEncoder/encode s "UTF-8"))
+
 (defn dbpedia [sparql-query]
-  (let [q (str "https://dbpedia.org//sparql?output=csv&query=" (url-encode sparql-query))
+  (let [q (str "https://dbpedia.org/sparql?output=csv&query=" (url-encode sparql-query))
         response (client/get q)
         body (:body response)]
     (csv/read-csv body)))

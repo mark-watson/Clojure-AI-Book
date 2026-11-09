@@ -7,7 +7,7 @@ Here we only write Clojure examples using a subset of the Java implementation of
 We develop two parallel implementations of simple text generation and tool use examples in this chapter:
 
 - Using the local model `nemotron-3-nano:4b` running with a local Ollama server. Source code: **Clojure-AI-Book/source-code/AgentScope_ollama**.
-- Using the Google Gemini model `gemini-3-flash-preview`. Source code: **Clojure-AI-Book/source-code/AgentScope_gemini**.
+- Using the Google Gemini model `gemini-2.5-flash`. Source code: **Clojure-AI-Book/source-code/AgentScope_gemini**.
 
 These implementations are similar and could have been generalized into a single code base. To reduce the lines of code listings here, we will first look at the Gemini implementation of a simple text generation example and look at the local Ollama implementation of a multiple tool use example. You can read through the Gemini tool use and the Ollama simple generative text examples in the GitHub repository.
 
@@ -31,21 +31,21 @@ AgentScope_ollama/src
 
 AgentScope is a developer friendly and production ready framework for building LLM powered agent applications. While the original AgentScope SDK is written in Python, it also provides a Java implementation that we can call directly from Clojure via Java interop. The key abstractions in AgentScope are:
 
-- **ReActAgent** — an agent that implements the ReAct (Reason + Act) loop. Given a user message, the agent reasons about what to do, optionally calls tools, observes the results, and continues reasoning until it can produce a final answer. This is the core agent type we use in both examples.
+- **ReActAgent**: an agent that implements the ReAct (Reason + Act) loop. Given a user message, the agent reasons about what to do, optionally calls tools, observes the results, and continues reasoning until it can produce a final answer. This is the core agent type we use in both examples.
 
-- **Model** — a pluggable chat model interface. AgentScope ships with built-in model implementations including the two we use here: `GeminiChatModel` (for Google Gemini) and `OllamaChatModel` (for any model served by a local Ollama instance). You construct a model using its builder, then hand it to an agent.
+- **Model**: a pluggable chat model interface. AgentScope ships with built-in model implementations including the two we use here: `GeminiChatModel` (for Google Gemini) and `OllamaChatModel` (for any model served by a local Ollama instance). You construct a model using its builder, then hand it to an agent.
 
-- **Msg** — the message abstraction. You build a `Msg` with a text content (and optionally images or other modalities), pass it to the agent via `.call()`, and receive a response `Msg` back. The `.block()` call unwraps the reactive (Project Reactor `Mono`) return value into a synchronous result.
+- **Msg**: the message abstraction. You build a `Msg` with a text content (and optionally images or other modalities), pass it to the agent via `.call()`, and receive a response `Msg` back. The `.block()` call unwraps the reactive (Project Reactor `Mono`) return value into a synchronous result.
 
-- **AgentTool and Toolkit** — the tool-use subsystem. Each tool implements the `AgentTool` interface with four methods: `getName`, `getDescription`, `getParameters` (a JSON-schema map), and `callAsync` (which returns a Reactor `Mono<ToolResultBlock>`). Tools are registered into a `Toolkit`, which is then attached to a `ReActAgent`. When the LLM decides it needs a tool, the agent framework handles the function-call lifecycle automatically.
+- **AgentTool and Toolkit**: the tool-use subsystem. Each tool implements the `AgentTool` interface with four methods: `getName`, `getDescription`, `getParameters` (a JSON-schema map), and `callAsync` (which returns a Reactor `Mono<ToolResultBlock>`). Tools are registered into a `Toolkit`, which is then attached to a `ReActAgent`. When the LLM decides it needs a tool, the agent framework handles the function-call lifecycle automatically.
 
-The beauty of this design is that tool definitions live entirely in Clojure — we use `reify` to implement the `AgentTool` interface inline, with no companion Java classes or annotation processing required. The LLM sees the tool names, descriptions, and parameter schemas; the agent runtime dispatches to our Clojure functions when the LLM requests a tool call.
+The beauty of this design is that tool definitions live entirely in Clojure: we use `reify` to implement the `AgentTool` interface inline, with no companion Java classes or annotation processing required. The LLM sees the tool names, descriptions, and parameter schemas; the agent runtime dispatches to our Clojure functions when the LLM requests a tool call.
 
 For more information on AgentScope, see the [AgentScope documentation](https://doc.agentscope.io/) and the [AgentScope GitHub repository](https://github.com/agentscope-ai/agentscope).
 
 ## Generating Completions With AgentScope: Gemini Example
 
-Our first example demonstrates the simplest use case: creating a `GeminiChatModel`, wrapping it in a `ReActAgent`, and sending a single prompt. This is the "Hello World" of AgentScope — no tools, just a straight question-and-response cycle.
+Our first example demonstrates the simplest use case: creating a `GeminiChatModel`, wrapping it in a `ReActAgent`, and sending a single prompt. This is the "Hello World" of AgentScope: no tools, just a straight question-and-response cycle.
 
 The flow is straightforward:
 
@@ -69,8 +69,8 @@ The project depends on three Leiningen artifacts:
 | Artifact | Version | Purpose |
 |----------|---------|---------|
 | `io.agentscope/agentscope` | 1.0.9 | AgentScope core (agents, messaging, tools) |
-| `com.google.genai/google-genai` | 1.44.0 | Google GenAI SDK (Gemini models) |
-| `org.slf4j/slf4j-simple` | 2.0.13 | Logging |
+| `com.google.genai/google-genai` | 1.45.0 | Google GenAI SDK (Gemini models) |
+| `org.slf4j/slf4j-simple` | 2.0.18 | Logging |
 
 Here is a listing of **Clojure-AI-Book/source-code/AgentScope_gemini/src/agentscope/main.clj**:
 
@@ -141,7 +141,7 @@ The team then renamed it **Java**, inspired by Java coffee, which was a favorite
 
 ## Multiple Tool Use with AgentScope: Ollama Example
 
-Our second example is far more interesting: we give the agent five tools and let it decide which ones to call based on the user's question. This example uses the `OllamaChatModel` with the small local model `nemotron-3-nano:4b`, so no API key is needed — just a locally running Ollama server on `http://localhost:11434`.
+Our second example is far more interesting: we give the agent five tools and let it decide which ones to call based on the user's question. This example uses the `OllamaChatModel` with the small local model `nemotron-3-nano:4b`, so no API key is needed, just a locally running Ollama server on `http://localhost:11434`.
 
 Before running the example, start Ollama after pulling the model:
 
@@ -153,22 +153,22 @@ The project dependencies are simpler than the Gemini version since we do not nee
 | Artifact | Version | Purpose |
 |----------|---------|---------|
 | `io.agentscope/agentscope` | 1.0.9 | AgentScope core (agents, messaging, tools) |
-| `org.slf4j/slf4j-simple` | 2.0.13 | Logging |
+| `org.slf4j/slf4j-simple` | 2.0.18 | Logging |
 
 We define five tools, each implemented as a Clojure function that returns a `reify` of the `AgentTool` interface:
 
-1. **getWeather** — a stub that returns "Sunny, 25°C" for any city. In a real application you would call a weather API.
-2. **list_dir** — lists files and subdirectories at a given path using `java.io.File`.
-3. **read_file** — reads the contents of a file, with an optional `max_lines` parameter to limit output.
-4. **recursive-file-search** — recursively searches for files whose names contain a search string.
-5. **math-eval** — evaluates simple arithmetic expressions (integers with `+`, `*`, `/`) using a safe left-to-right evaluator.
+1. **getWeather**: a stub that returns "Sunny, 25°C" for any city. In a real application you would call a weather API.
+2. **list_dir**: lists files and subdirectories at a given path using `java.io.File`.
+3. **read_file**: reads the contents of a file, with an optional `max_lines` parameter to limit output.
+4. **recursive-file-search**: recursively searches for files whose names contain a search string.
+5. **math-eval**: evaluates simple arithmetic expressions (integers with `+`, `*`, `/`) using a safe left-to-right evaluator.
 
 Each tool follows the same pattern: implement `getName`, `getDescription`, `getParameters` (a JSON-schema object), and `callAsync` (which receives the parameters and returns a `Mono<ToolResultBlock>`). The `callAsync` method extracts the input parameters from the `param` object via `.getInput`, performs its logic in pure Clojure, and wraps the result string with `ToolResultBlock/text` inside `Mono/just`.
 
 {width: "80%"}
 ![Architecture for AgentScope Ollama example](FIG_AgentScope_ollama.jpg)
 
-All five tools are registered into a `Toolkit`, which is then attached to the `ReActAgent` via its builder. When the agent receives a prompt, the ReAct loop inspects the available tools and their descriptions, decides which tools to call (if any), calls them, observes the results, and iterates until it can produce a final answer. The agent may call multiple tools in a single turn — for example, when asked about weather in two cities, it calls `getWeather` twice.
+All five tools are registered into a `Toolkit`, which is then attached to the `ReActAgent` via its builder. When the agent receives a prompt, the ReAct loop inspects the available tools and their descriptions, decides which tools to call (if any), calls them, observes the results, and iterates until it can produce a final answer. The agent may call multiple tools in a single turn; for example, when asked about weather in two cities, it calls `getWeather` twice.
 
 The `-main` function runs four example queries in sequence: a weather query for two cities, a request to list and read markdown files, a recursive file search, and a math evaluation.
 
@@ -202,7 +202,7 @@ Here is a listing of **Clojure-AI-Book/source-code/AgentScope_ollama/src/agentsc
            [java.io File])
   (:gen-class))
 
-(defn- weather-tool
+(defn weather-tool
   "Returns an AgentTool implementation for a stub weather lookup."
   []
   (reify AgentTool
@@ -217,7 +217,7 @@ Here is a listing of **Clojure-AI-Book/source-code/AgentScope_ollama/src/agentsc
       (let [city (get (.getInput param) "city")]
         (Mono/just (ToolResultBlock/text (str city " weather: Sunny, 25°C")))))))
 
-(defn- list-dir-tool
+(defn list-dir-tool
   "Returns an AgentTool that lists entries in a directory."
   []
   (reify AgentTool
@@ -240,7 +240,7 @@ Here is a listing of **Clojure-AI-Book/source-code/AgentScope_ollama/src/agentsc
                     (str "Error: not a directory: " path))]
         (Mono/just (ToolResultBlock/text names))))))
 
-(defn- read-file-tool
+(defn read-file-tool
   "Returns an AgentTool that reads a file, optionally limiting output to N lines."
   []
   (reify AgentTool
@@ -265,7 +265,7 @@ Here is a listing of **Clojure-AI-Book/source-code/AgentScope_ollama/src/agentsc
                           (str "Error reading file: " (.getMessage e))))]
         (Mono/just (ToolResultBlock/text content))))))
 
-(defn- recursive-file-search-tool
+(defn recursive-file-search-tool
   "Returns an AgentTool that recursively searches for files matching a search string."
   []
   (reify AgentTool
@@ -299,7 +299,7 @@ Here is a listing of **Clojure-AI-Book/source-code/AgentScope_ollama/src/agentsc
           (catch Exception e
             (Mono/just (ToolResultBlock/text (str "Error searching: " (.getMessage e))))))))))
 
-(defn- math-eval-tool
+(defn math-eval-tool
   "Returns an AgentTool that evaluates a simple arithmetic expression."
   []
   (reify AgentTool
@@ -345,7 +345,7 @@ Here is a listing of **Clojure-AI-Book/source-code/AgentScope_ollama/src/agentsc
                   (.baseUrl "http://localhost:11434")
                   (.build))
 
-          ;; Register all five tools via the AgentTool interface —
+          ;; Register all five tools via the AgentTool interface;
           ;; no @Tool / @ToolParam annotations required.
           toolkit (doto (Toolkit.)
                     (.registerAgentTool (weather-tool))
@@ -447,7 +447,7 @@ The value of `15 + 27 * 3` is **126**. (Multiplication takes precedence over add
 [HttpTransportFactory-ShutdownHook] INFO io.agentscope.core.model.transport.HttpTransportFactory - Shutting down 1 managed HttpTransport(s)
 ```
 
-Notice how the agent autonomously chains tool calls. For the markdown files query, it first calls `list_dir` to discover the files, then calls `read_file` with `max_lines=5` for each `.md` file it finds. For the weather query it calls `getWeather` twice (once for Tokyo, once for Paris). The ReAct loop handles all of this orchestration — your code simply registers the tools and sends the prompt.
+Notice how the agent autonomously chains tool calls. For the markdown files query, it first calls `list_dir` to discover the files, then calls `read_file` with `max_lines=5` for each `.md` file it finds. For the weather query it calls `getWeather` twice (once for Tokyo, once for Paris). The ReAct loop handles all of this orchestration; your code simply registers the tools and sends the prompt.
 
 ## Summary
 

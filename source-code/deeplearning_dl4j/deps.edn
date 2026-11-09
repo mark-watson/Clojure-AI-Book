@@ -1,5 +1,5 @@
-{:paths ["src"]
- :deps {org.clojure/clojure {:mvn/version "1.11.1"}
+{:paths ["src" "test"]
+ :deps {org.clojure/clojure {:mvn/version "1.12.6"}
         org.deeplearning4j/deeplearning4j-datasets {:mvn/version "1.0.0-M2.1"}
         org.deeplearning4j/deeplearning4j-core {:mvn/version "1.0.0-M2.1"}
         org.nd4j/nd4j-native {:mvn/version "1.0.0-M2.1"}}

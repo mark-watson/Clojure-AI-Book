@@ -1,12 +1,12 @@
 # Running LLMs Locally Using Ollama
 
-In the last two chapters we used cloud services to run LLMs. For my personal research and experimentation I prefer running smaller models locally on my Mac Mini that has 32G of memory. We will use the Ollama system that runs on macOS and Linux (and Windows support is coming soon). Here we use the Mistral 7B LLM. If you don’t have at least 16G of memory on your system then you should consider substituting the model “mistral” in the following examples with Stable LM 2 1.6B that is a state-of-the-art 1.6 billion parameter small language model trained on multilingual data in English, Spanish, German, Italian, French, Portuguese, and Dutch. Use the model file name “stablelm2” in the following examples instead of “mistral”.
+In the last two chapters we used cloud services to run LLMs. For my personal research and experimentation I prefer running smaller models locally on my Mac Mini that has 32G of memory. We will use the Ollama system that runs on macOS, Linux, and Windows. Here we use the Llama 3.2 3B LLM (`llama3.2:3b`). If you prefer another model, you can substitute its name (such as `mistral` or `qwen3:0.6b`) using `set-model!` or the `:model` option.
 
 You need to install Ollama on your system: https://ollama.ai
 
-You then need to install the Mistral model (this takes a while the first time, but the model file is cached so future startups are fast):
+You then need to install the `llama3.2:3b` model (this takes a while the first time, but the model file is cached so future startups are fast):
 
-**ollama run mistral**
+**ollama run llama3.2:3b**
 
 
 ## Running the Example Tests
@@ -26,98 +26,156 @@ Then run the tests in another console:
 
 ## Clojure Client Library for the Ollama Service REST APIs
 
-The following Clojure code (**ollama/src/ollama_api/core.clj**) defines a simple API client for interacting with the Ollama REST API text generation service. Here's a breakdown of its functionality:
+The following Clojure code (**ollama/src/ollama_api/core.clj**) defines a client library for interacting with the Ollama REST API text generation and chat services. It includes `clojure.spec.alpha` input validation, synchronous and streaming completions and chat, and helper functions:
 
 Dependencies:
 
-- (:require [clj-http.client :as client]) for HTTP requests.
-- (:require [clojure.data.json :as json]) for JSON processing.
+- `(:require [clj-http.client :as client])` for HTTP requests.
+- `(:require [clojure.data.json :as json])` for JSON processing.
+- `(:require [clojure.spec.alpha :as s])` for validating prompts and chat message maps.
 
-**ollama-helper** is a private function (indicated by - prefix) used to interact with the Ollama API. It takes body (a JSON string) as an argument and makes a POST request to http://localhost:11434/api/generate with the body, sets the request header to accept JSON and indicates that the content type is JSON, and finally extracts the response from the API and parses the JSON.
+**ollama-helper** is a private function (indicated by `-` prefix) that makes a POST request to the configured Ollama endpoint (`/api/generate` or `/api/chat`), checks for a successful status, and parses the JSON response into a keywordized Clojure map.
 
-The **completions** function takes **prompt-text** as an argument, constructs a JSON string with the prompt and model details, and finally calls **ollama-helper** with this JSON string.
+The **completions** and **chat** functions validate their inputs, merge any caller options with `*default-model*` (`"llama3.2:3b"`), and call **ollama-helper**. Streaming variants (**completions-stream** and **chat-stream**) accept an `on-chunk` callback.
 
-The **summarize** function uses the **completions** function to send a summarization request by creating a new prompt by concatenating the string "Summarize the following text: " with the original prompt text.
-
-The **answer-question** function also uses the **completions** function to send a question answering request by creating a new prompt by concatenating the string "Answer the following question: " with the original prompt text.
+The **summarize** and **answer-question** functions wrap **completions** with task-specific prompt prefixes.
 
 
 ```clojure
 (ns ollama-api.core
-  (:require [clj-http.client :as client])
-  (:require [clojure.data.json :as json]))
+  (:require [clj-http.client :as client]
+            [clojure.data.json :as json]
+            [clojure.spec.alpha :as s]))
 
+;; Dynamic vars for configuration
+(def ^:dynamic *base-url* "http://localhost:11434")
+(def ^:dynamic *default-model* "llama3.2:3b")
 
-(defn- ollama-helper [body]
-  (let [json-results
-        (client/post
-          "http://localhost:11434/api/generate"
-          {:accept :json
-           :headers
-           {"Content-Type" "application/json"}
-           :body   body
-           })]
-    ((json/read-str (json-results :body)) "response")))
+;; Spec definitions for validation
+(s/def ::role #(or (#{:user :assistant :system} %)
+                   (and (string? %) (#{"user" "assistant" "system"} %))))
+(s/def ::content string?)
+(s/def ::message (s/keys :req-un [::role ::content]))
+(s/def ::messages (s/coll-of ::message :gen-gen-validator true))
+(s/def ::model string?)
+(s/def ::prompt string?)
+(s/def ::stream boolean?)
+(s/def ::opts (s/keys :opt-un [::model ::stream]))
+
+;; Helper functions for spec validation
+(defn validate-prompt [prompt]
+  (when (or (nil? prompt) (not (string? prompt)))
+    (throw (ex-info "Invalid prompt: must be a non-nil string"
+                    {:prompt prompt})))
+  true)
+
+(defn validate-messages [messages]
+  (when (or (nil? messages) (not (sequential? messages)))
+    (throw (ex-info "Invalid messages: must be a collection"
+                    {:messages messages})))
+  (when-not (s/valid? ::messages messages)
+    (throw (ex-info "Invalid messages format"
+                    {:messages messages
+                     :explain (s/explain-data ::messages messages)})))
+  true)
+
+(defn- ollama-helper [endpoint body]
+  (let [response (client/post
+                  (str *base-url* endpoint)
+                  {:accept :json
+                   :headers {"Content-Type" "application/json"}
+                   :body (json/write-str body)
+                   :throw-exceptions false})]
+    (if (client/success? response)
+      (json/read-str (:body response) :key-fn keyword)
+      (throw (ex-info "Ollama API error"
+                      {:status (:status response)
+                       :body (:body response)})))))
 
 (defn completions
-  "Use the Ollama API for text completions"
-  [prompt-text]
-  (let
-    [body
-     (str
-       "{\"prompt\": \"" prompt-text
-       "\", \"model\": \"mistral\""
-       ", \"stream\": false }"
-       )]
-    (ollama-helper body)))
+  "Use the Ollama API for text completions.
+   Options can include :model, :stream, etc.
+   Throws ExceptionInfo on validation or API errors."
+  ([prompt-text]
+   (completions prompt-text {}))
+  ([prompt-text opts]
+   (validate-prompt prompt-text)
+   (let [body (merge {:model *default-model*
+                      :prompt prompt-text
+                      :stream false}
+                     opts)
+         result (ollama-helper "/api/generate" body)]
+     (:response result))))
+
+(defn chat
+  "Use the Ollama API for chat conversations.
+   Messages should be a collection of maps like {:role \"user\" :content \"Hello\"}."
+  ([messages]
+   (chat messages {}))
+  ([messages opts]
+   (validate-messages messages)
+   (let [body (merge {:model *default-model*
+                      :messages messages
+                      :stream false}
+                     opts)
+         result (ollama-helper "/api/chat" body)]
+     (get-in result [:message :content]))))
 
 (defn summarize
   "Use the Ollama API for text summarization"
   [prompt-text]
-  (completions
-    (str "Summarize the following text: "
-       prompt-text)))
+  (completions (str "Summarize the following text: " prompt-text)))
 
 (defn answer-question
   "Use the Ollama API for question answering"
   [prompt-text]
-  (completions
-    (str "Answer the following question: "
-       prompt-text)))
+  (completions (str "Answer the following question: " prompt-text)))
 ```
 
 
-Here are the unit tests:
+Here is a representative excerpt of the unit tests in **ollama/test/ollama_api/core_test.clj**, which use `with-redefs` to test the client deterministically and also validate error handling and `clojure.spec` checks:
 
 ```clojure
 (ns ollama-api.core-test
   (:require [clojure.test :refer :all]
-            [ollama-api.core :refer :all]))
+            [ollama-api.core :as ollama]))
 
 (def some-text
   "Jupiter is the fifth planet from the Sun and the largest in the Solar System. It is a gas giant with a mass one-thousandth that of the Sun, but two-and-a-half times that of all the other planets in the Solar System combined. Jupiter is one of the brightest objects visible to the naked eye in the night sky, and has been known to ancient civilizations since before recorded history. It is named after the Roman god Jupiter.[19] When viewed from Earth, Jupiter can be bright enough for its reflected light to cast visible shadows,[20] and is on average the third-brightest natural object in the night sky after the Moon and Venus.")
 
 (deftest completions-test
-  (testing "ollama-Ollama completions API"
-    (let [results
-          (ollama-api.core/completions "He walked to the river")]
-      (println results))))
+  (testing "ollama completions API with mocked HTTP"
+    (with-redefs [clj-http.client/post (fn [_ _]
+                                        {:status 200
+                                         :body "{\"response\": \"Mocked completions result\"}"})]
+      (let [results (ollama/completions "He walked to the river")]
+        (is (string? results))
+        (is (= "Mocked completions result" results))))))
 
 (deftest summarize-test
-  (testing "ollama-Ollama summarize API"
-    (let [results
-          (ollama-api.core/summarize
-            some-text)]
-      (println results))))
-
+  (testing "ollama summarize API with mocked HTTP"
+    (with-redefs [clj-http.client/post (fn [_ _]
+                                        {:status 200
+                                         :body "{\"response\": \"Mocked summary\"}"})]
+      (let [results (ollama/summarize some-text)]
+        (is (= "Mocked summary" results))))))
 
 (deftest question-answering-test
-  (testing "ollama-Ollama question-answering API"
-    (let [results
-          (ollama-api.core/answer-question
-            "Where is the Valley of Kings?"
-            )]
-      (println results))))
+  (testing "ollama question-answering API with mocked HTTP"
+    (with-redefs [clj-http.client/post (fn [_ _]
+                                        {:status 200
+                                         :body "{\"response\": \"Mocked answer\"}"})]
+      (let [results (ollama/answer-question "Where is the Valley of Kings?")]
+        (is (= "Mocked answer" results))))))
+
+(deftest chat-test
+  (testing "ollama chat API with mocked HTTP"
+    (with-redefs [clj-http.client/post (fn [_ _]
+                                        {:status 200
+                                         :body "{\"message\": {\"content\": \"Mocked chat response\"}}"})]
+      (let [messages [{:role "user" :content "Hello, who are you?"}]
+            results (ollama/chat messages)]
+        (is (= "Mocked chat response" results))))))
 ```
 
 The output will change each time you run the tests. The output from Large Language Models (LLMs) usually change each time you run the same tests or prompts. This variability stems from several key factors:

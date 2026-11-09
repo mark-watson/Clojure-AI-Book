@@ -37,12 +37,12 @@ The **project.clj** file shows the setup for incorporating Java code into a Cloj
    :url "https://www.eclipse.org/legal/epl-2.0/"}
   :source-paths      ["src"]
   :java-source-paths ["src-java"]
-  :javac-options     ["-target" "1.8" "-source" "1.8"]
+  :javac-options     ["-target" "17" "-source" "17"]
 
-  :dependencies [[org.clojure/clojure "1.10.1"]
+  :dependencies [[org.clojure/clojure "1.12.6"]
                  ;from my Java AI book:
                  ;[com.markwatson/opennlp "1.0-SNAPSHOT"]
-                 [opennlp/tools "1.5.0"]]
+                 [org.apache.opennlp/opennlp-tools "2.5.3"]]
   :repl-options {:init-ns opennlp-clj.core})
   ~~~~~~~~
 
@@ -132,7 +132,15 @@ The test code for this project shows how to use these APIs:
 " places)
       (println "People:
 " people)
-      (test/is (= (first words-pos) "DT")))))
+      (test/is (= (first words-pos) "DT"))
+      (test/is (= companies '("IBM")))
+      (test/is (= places '("San Francisco")))
+      (test/is (= people '("Mary Smith")))))
+
+  (test/testing "sentence splitting"
+    (let [sentences (onlp/sentence-splitter "First sentence. Second sentence.")]
+      (test/is (= 2 (count sentences)))
+      (test/is (= "First sentence." (first sentences))))))
 ~~~~~~~~
 
 Here is the test output:

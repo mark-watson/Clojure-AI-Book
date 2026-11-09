@@ -7,9 +7,11 @@ If you would like to support my work please consider purchasing my books on [Lea
 
 ![Book Cover](manuscript/images/title_page.jpg)
 
-## 08/10/2025 note
+## Notes on Example Directories
 
-There are now two exsample directories for using Google Gemini APIs:
+There are two example directories for using Google Gemini APIs:
 
-- gemini_api: older example using REST interface
-= gemini_java_api: newer example using Google's Java Gemini API with interop.
+- `gemini_api`: older example using the REST interface
+- `gemini_java_api`: newer example using Google's Java Gemini API with interop
+
+Note that `source-code/llm_bosquet` is included as supplementary example code demonstrating the Bosquet LLM library with Ollama.

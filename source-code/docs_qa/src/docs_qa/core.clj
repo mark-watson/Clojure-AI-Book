@@ -1,6 +1,5 @@
 (ns docs-qa.core
-  (:require [clojure.java.jdbc :as jdbc]
-            [openai-api.core :refer :all]
+  (:require [openai-api.core :refer :all]
             [docs-qa.vectordb :refer :all])
   (:gen-class))
 

@@ -16,14 +16,14 @@ We declare both Jena and the Derby relational database libraries as dependencies
    :url "https://www.eclipse.org/legal/epl-2.0/"}
   :source-paths      ["src"]
   :java-source-paths ["src-java"]
-  :javac-options     ["-target" "1.8" "-source" "1.8"]
-  :dependencies [[org.clojure/clojure "1.11.1"]
+  :javac-options     ["-target" "17" "-source" "17"]
+  :dependencies [[org.clojure/clojure "1.12.6"]
                  [org.apache.derby/derby "10.15.2.0"]
                  [org.apache.derby/derbytools "10.15.2.0"]
                  [org.apache.derby/derbyclient
                   "10.15.2.0"]
                  [org.apache.jena/apache-jena-libs
-                  "3.17.0" :extension "pom"]]
+                  "4.4.0" :extension "pom"]]
   :repl-options {:init-ns semantic-web-jena-clj.core})
 ~~~~~~~~
 
@@ -137,15 +137,17 @@ Here is a listing of text code that loads RDF data from a file and does a SPARQL
 
 (deftest dbpedia-test
   (testing "Try SPARQL query to DBPedia endpoint"
-    (println
-      (query-dbpedia
-        "select ?p where { <http://dbpedia.org/resource/Bill_Gates> ?p <http://dbpedia.org/resource/Microsoft> . } limit 10"))))
+    (let [results (query-dbpedia
+                    "select ?p where { <http://dbpedia.org/resource/Bill_Gates> ?p <http://dbpedia.org/resource/Microsoft> . } limit 10")]
+      (println results)
+      (is (seq results)))))
 
 (deftest wikidata-test
   (testing "Try SPARQL query to WikiData endpoint"
-    (println
-      (query-dbpedia
-        "select * where { ?subject ?property ?object . } limit 10"))))
+    (let [results (query-wikidata
+                    "select * where { ?subject ?property ?object . } limit 10")]
+      (println results)
+      (is (seq results)))))
 ~~~~~~~~
 
 You might question line 11: We are checking that the return values as a **seq** of length six while the SPARQL statement limits the returned results to five results on line 9. The "extra" result" of the first element in the **seq** that is a list of variable names from the SPARQL query.

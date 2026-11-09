@@ -121,19 +121,18 @@ The Clojure and Java files from the example in the last chapter were copied un-c
    :url  "https://www.eclipse.org/legal/epl-2.0/"}
   :source-paths      ["src"]
   :java-source-paths ["src-java"]
-  :javac-options     ["-target" "1.8" "-source" "1.8"]
-  :dependencies [[org.clojure/clojure "1.10.1"]
-                 [clj-http "3.10.3"]
-                 [com.cemerick/url "0.1.1"]
-                 [org.clojure/data.csv "1.0.0"]
-                 [org.clojure/data.json "1.0.0"]
-                 [org.clojure/math.combinatorics "0.1.6"]
+  :javac-options     ["-target" "17" "-source" "17"]
+  :dependencies [[org.clojure/clojure "1.12.6"]
+                 [clj-http "3.12.3"]
+                 [org.clojure/data.csv "1.1.0"]
+                 [org.clojure/data.json "2.5.2"]
+                 [org.clojure/math.combinatorics "0.3.0"]
                  [org.apache.derby/derby "10.15.2.0"]
                  [org.apache.derby/derbytools "10.15.2.0"]
                  [org.apache.derby/derbyclient
                   "10.15.2.0"]
                  [org.apache.jena/apache-jena-libs
-                  "3.17.0" :extension "pom"]]
+                  "4.4.0" :extension "pom"]]
   :repl-options
   {:init-ns knowledge-graph-navigator-clj.kgn}
   :main ^:skip-aot knowledge-graph-navigator-clj.kgn)
@@ -148,9 +147,12 @@ This example is contained in several source files. We will start at the low-leve
 (ns knowledge-graph-navigator-clj.sparql
   (:require [clj-http.client :as client])
   (:require clojure.stacktrace)
-  (:require [cemerick.url :refer (url-encode)])
   (:require [clojure.data.csv :as csv])
-  (:require [semantic-web-jena-clj.core :as jena]))
+  (:require [semantic-web-jena-clj.core :as jena])
+  (:import [java.net URLEncoder]))
+
+(defn- url-encode [s]
+  (URLEncoder/encode (str s) "UTF-8"))
 
 ;; see https://github.com/mark-watson/clj-sparql
 

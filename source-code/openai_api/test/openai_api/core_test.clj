@@ -7,24 +7,39 @@
 
 (deftest completions-test
   (testing "OpenAI completions API"
-    (let [results
-          (openai-api.core/completions "He walked to the river")]
-      (println results)
-      (is (= 0 0)))))
+    (with-redefs [clj-http.client/post
+                  (fn [_ _]
+                    {:status 200
+                     :body "{\"choices\":[{\"message\":{\"content\":\"He walked to the river and watched the water flow.\"}}]}"})]
+      (let [results (openai-api.core/completions "He walked to the river")]
+        (is (string? results))
+        (is (= "He walked to the river and watched the water flow." results))))))
 
 (deftest summarize-test
   (testing "OpenAI summarize API"
-    (let [results
-          (openai-api.core/summarize
-           some-text)]
-      (println results)
-      (is (= 0 0)))))
+    (with-redefs [clj-http.client/post
+                  (fn [_ _]
+                    {:status 200
+                     :body "{\"choices\":[{\"message\":{\"content\":\"Jupiter is the largest planet in the Solar System.\"}}]}"})]
+      (let [results (openai-api.core/summarize some-text)]
+        (is (string? results))
+        (is (= "Jupiter is the largest planet in the Solar System." results))))))
 
 (deftest question-answering-test
   (testing "OpenAI question-answering API"
-    (let [results
-          (openai-api.core/answer-question
-           "Where is the Valley of Kings?"
-           )]
-      (println results)
-      (is (= 0 0)))))
+    (with-redefs [clj-http.client/post
+                  (fn [_ _]
+                    {:status 200
+                     :body "{\"choices\":[{\"message\":{\"content\":\"The Valley of the Kings is in Egypt.\"}}]}"})]
+      (let [results (openai-api.core/answer-question "Where is the Valley of Kings?")]
+        (is (= "The Valley of the Kings is in Egypt." results))))))
+
+(deftest embeddings-and-dot-product-test
+  (testing "OpenAI embeddings and dot-product"
+    (with-redefs [clj-http.client/post
+                  (fn [_ _]
+                    {:status 200
+                     :body "{\"data\":[{\"embedding\":[0.5,0.5,0.5,0.5]}]}"})]
+      (let [emb (openai-api.core/embeddings "Hello world")]
+        (is (= [0.5 0.5 0.5 0.5] emb))
+        (is (= 1.0 (openai-api.core/dot-product emb emb)))))))

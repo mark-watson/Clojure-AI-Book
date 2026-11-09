@@ -1,8 +1,8 @@
 # Using the Google Gemini APIs
 
-We used the OpenAI LLM APIs in the last chapter and now we provide a similar example using Google's **gemini-3-flash-preview** model.
+We used the OpenAI LLM APIs in the last chapter and now we provide a similar example using Google's **gemini-2.5-flash** and **gemini-3-flash-preview** models.
 
-I recommend reading Google's [online documentation for the APIs](https://cloud.google.com/vertex-ai/generative-ai/docs/model-reference/inference) to see all the capabilities of the OpenAI APIs.
+I recommend reading Google's [online documentation for the APIs](https://cloud.google.com/vertex-ai/generative-ai/docs/model-reference/inference) to see all the capabilities of the Gemini APIs.
 
 We first use a REST interface and write a Gemini access library from scratch using only low-level Clojure libraries. Later we use the Google Java Gemini SDK.
 
@@ -398,11 +398,10 @@ Here is the library implementation:
 ```clojure
 (ns gemini-java-api.core
   (:import (com.google.genai Client)
-           (com.google.genai.types GenerateContentResponse)))
+           (com.google.genai.types GenerateContentResponse GenerateContentConfig Tool GoogleSearch)))
 
 (def DEBUG false)
-
-(def model "gemini-2.5-flash") ; or gemini-2.5-pro, etc.
+(def model "gemini-3-flash-preview") ; or gemini-2.5-pro, etc.
 (def google-api-key (System/getenv "GOOGLE_API_KEY")) ; Make sure to set this env variable
 
 (defn generate-content
@@ -417,17 +416,34 @@ Here is the library implementation:
                           nil)]
     (when DEBUG
       (println (.text resp))
-      (when-let [headers
-                 (some-> resp
-                     .sdkHttpResponse (.orElse nil)
-                     .headers        (.orElse nil))]
+      (when-let [headers (some-> resp
+                                 .sdkHttpResponse (.orElse nil)
+                                 .headers        (.orElse nil))]
         (println "Response headers:" headers)))
     (.text resp)))
 
-(defn summarize [text]
-  (generate-content (str "Summarize the following text:
+(defn generate-content-with-search
+  "Sends a prompt to the Gemini API using the specified model and enables
+   the Google Search tool for grounded responses."
+  [prompt]
+  (let [client (Client.)
+        config (-> (GenerateContentConfig/builder)
+                   (.tools [(-> (Tool/builder)
+                                (.googleSearch (-> (GoogleSearch/builder)
+                                                 .build))
+                                .build)])
+                   .build)
+        ^GenerateContentResponse resp
+        (.generateContent (.models client)
+                          model
+                          prompt
+                          config)]
+    (when DEBUG
+      (println (.text resp)))
+    (.text resp)))
 
-" text)))
+(defn summarize [text]
+  (generate-content (str "Summarize the following text:\n\n" text)))
 ```
 
 I used the previous REST interface library implementation for over one year but now I have switched to using this shorter implementation that uses interop with the Java Gemini SDK.

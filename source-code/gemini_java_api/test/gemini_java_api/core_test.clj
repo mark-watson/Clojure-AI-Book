@@ -7,33 +7,27 @@
 
 (deftest completions-test
   (testing "gemini completions API"
-    (let [results
-          (gemini-java-api.core/generate-content "He walked to the river")]
-      (println results)
-      (is (= 0 0)))))
+    (with-redefs [gemini-java-api.core/generate-content (fn [p] (str "Generated: " p))]
+      (let [results (gemini-java-api.core/generate-content "He walked to the river")]
+        (is (string? results))
+        (is (= "Generated: He walked to the river" results))))))
 
 (deftest summarize-test
   (testing "gemini summarize API"
-    (let [results
-          (gemini-java-api.core/summarize
-           some-text)]
-      (println results)
-      (is (= 0 0)))))
+    (with-redefs [gemini-java-api.core/generate-content (fn [p] (str "Summary of: " (subs p 0 30)))]
+      (let [results (gemini-java-api.core/summarize some-text)]
+        (is (string? results))
+        (is (.startsWith results "Summary of: Summarize the following text:"))))))
 
 (deftest question-answering-test
   (testing "gemini question-answering API"
-    (let [results
-          (gemini-java-api.core/generate-content
-            ;;"If it is not used for hair, a round brush is an example of what 1. hair brush 2. bathroom 3. art supplies 4. shower ?"
-           "Where is the Valley of Kings?"
-            ;"Where is San Francisco?"
-           )]
-      (println results)
-      (is (= 0 0)))))
+    (with-redefs [gemini-java-api.core/generate-content (fn [_] "The Valley of the Kings is in Egypt.")]
+      (let [results (gemini-java-api.core/generate-content "Where is the Valley of Kings?")]
+        (is (= "The Valley of the Kings is in Egypt." results))))))
 
 (deftest completions-with-search-test
   (testing "gemini completions with search"
-    (let [results
-          (gemini-java-api.core/generate-content-with-search "What sci-fi moves are playing in Harkens 16 in Flagstaff today?")]
-      (println results)
-      (is (= 0 0)))))
+    (with-redefs [gemini-java-api.core/generate-content-with-search (fn [_] "Grounded search answer")]
+      (let [results (gemini-java-api.core/generate-content-with-search
+                     "What sci-fi movies are playing in Harkins 16 in Flagstaff today?")]
+        (is (= "Grounded search answer" results))))))

@@ -1,11 +1,10 @@
-(defproject gemini_api "0.1.0-SNAPSHOT"
-  :description "FIXME: write description"
-  :url "http://example.com/FIXME"
+(defproject gemini-java-api "0.1.0-SNAPSHOT"
+  :description "Clojure wrapper for the official Google GenAI Java SDK"
+  :url "https://markwatson.com"
   :license {:name "EPL-2.0 OR GPL-2.0-or-later WITH Classpath-exception-2.0"
             :url "https://www.eclipse.org/legal/epl-2.0/"}
-  :dependencies [[org.clojure/clojure "1.11.1"]
-                 [clj-http "3.12.1"]
-                 [org.clojure/data.json "2.5.0"]
-                 [com.google.genai/google-genai "1.11.0"]
-                 ]
-  :repl-options {:init-ns gemini-api.core})
+  :dependencies [[org.clojure/clojure "1.12.6"]
+                 [clj-http "3.12.3"]
+                 [org.clojure/data.json "2.5.2"]
+                 [com.google.genai/google-genai "1.45.0"]]
+  :repl-options {:init-ns gemini-java-api.core})

@@ -14,24 +14,19 @@ We need to require the **jsoup** dependency in the project file:
 ~~~~~~~~
 (defproject webscraping "0.1.0-SNAPSHOT"
   :description "Demonstration of using Java Jsoup library"
-  :url "http://markwatson.com"
-  :license
-  {:name
-   "EPL-2.0 OR GPL-2+ WITH Classpath-exception-2.0"
-   :url "https://www.eclipse.org/legal/epl-2.0/"}
-  :dependencies [[org.clojure/clojure "1.10.1"]
-                 [org.jsoup/jsoup "1.7.2"]]
+  :url "https://markwatson.com"
+  :license {:name "EPL-2.0 OR GPL-2.0-or-later WITH Classpath-exception-2.0"
+            :url "https://www.eclipse.org/legal/epl-2.0/"}
+  :dependencies [[org.clojure/clojure "1.12.6"]
+                 [org.jsoup/jsoup "1.22.1"]]
+  :main webscraping.core
   :repl-options {:init-ns webscraping.core})
 ~~~~~~~~
 
 {width: "80%"}
 ![Architecture for web scraping example](FIG_webscraping.jpg)
 
-The example code for this chapter uses **jsoup** to get the complete plain text and also the anchor (**<a href=...**) data for a web page. In reading the following code let's start at the end: lines 28-35 where we fetch data from a web site as a **jsoup** document object. Once we have this document object, we use the Java method **text** on to get plain text. On line 37 we use the utility function **get-html-anchors** that is defined in lines 6-23. On line 8 we search for all anchor patterns "a[href]". For each anchor, we construct the full target URI. Lines 17-21 handle the corner case of URIs like:
-
-    https://example/com#faq
-
-where we need to use a check to see if a URI starts with "http" in which case we just use the URI as is. Otherwise, treat the URI as a partial like "#faq" that is added to the base URI.
+The example code for this chapter uses **jsoup** to get the complete plain text and also the anchor (**<a href=...**) data for a web page. In reading the following code let's start at the end: lines 18-34 where we fetch data from a web site as a **jsoup** document object. Once we have this document object, we use the Java method **text** to get plain text. On line 30 we use the utility function **get-html-anchors** that is defined in lines 6-16. On line 7 we search for all anchor patterns `"a[href]"`. For each anchor, we extract the trimmed link text with `(. anchor text)` and resolve relative or absolute target URIs using Jsoup's built-in `(. anchor absUrl "href")` method.
 
 {lang="clojure",linenos=on}
 ~~~~~~~~
@@ -41,57 +36,67 @@ where we need to use a check to see if a URI starts with "http" in which case we
 (import (org.jsoup Jsoup))
 
 (defn get-html-anchors [jsoup-web-page-contents]
-  (let [anchors
-        (. jsoup-web-page-contents select "a[href]")]
-    (for [anchor anchors]
-      (let [anchor-text
-            (. (first (. anchor childNodes)) text)
-            anchor-uri-base
-            (. (first (. anchor childNodes)) baseUri)
-            href-attribute
-            (. (. anchor attributes) get "href")
-            anchor-uri
-            (if (str/starts-with? href-attribute "http")
-              href-attribute
-              (str/join ""
-                 [anchor-uri-base
-                  (. (. anchor attributes) get "href")]))
-            furi (first (. anchor childNodes))]
-        {:text (str/trim anchor-text) :uri anchor-uri}))))
+  (let [anchors (. jsoup-web-page-contents select "a[href]")]
+    (->> anchors
+         (map (fn [anchor]
+                (try
+                  {:text (str/trim (. anchor text))
+                   :uri (. anchor absUrl "href")}
+                  (catch Exception e
+                    (binding [*out* *err*] (println (str "Error processing anchor: " (.getMessage e) " on page: " (. jsoup-web-page-contents title))))
+                    nil))))
+         (filterv some?))))
 
 (defn fetch-web-page-data
   "Get the <a> anchor data and full text from a web URI"
   [a-uri]
-  (let [doc
-        (->
-          (. Jsoup connect a-uri)
-          (.userAgent
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.0; rv:77.0) Gecko/20100101 Firefox/77.0")
-          (.timeout 20000)
-          (.get))
-        all-page-text (. doc text)
-        anchors (get-html-anchors doc)]
-    {:page-text all-page-text :anchors anchors}))
+  (try
+    (let [doc
+          (->
+            (. Jsoup connect a-uri)
+            (.userAgent
+              "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.0; rv:77.0) Gecko/20100101 Firefox/77.0")
+            (.timeout 20000)
+            (.get))
+          all-page-text (. doc text)
+          anchors (get-html-anchors doc)]
+      {:page-text all-page-text :anchors anchors})
+    (catch Exception e
+      (binding [*out* *err*] (println (str "Error fetching page " a-uri ": " (.getMessage e))))
+      {:page-text nil :anchors []})))
 ~~~~~~~~
 
-On lines 32-33 I am setting the same user agent as my local web browser. In principle I would prefer making up a user agent name that contains my name and why I am spidering data, but in practice some web sites refuse requests from non-standard agents.
+On lines 25-26 I am setting the same user agent as my local web browser. In principle I would prefer making up a user agent name that contains my name and why I am spidering data, but in practice some web sites refuse requests from non-standard agents.
 
-Let's look at the test code for an example of fetching the text and links from my personal web site:
+Let's look at the test code for fetching text and links from my personal web site and verifying relative and absolute URI resolution:
 
 {lang="clojure",linenos=on}
 ~~~~~~~~
 (ns webscraping.core-test
   (:require [clojure.test :refer :all]
             [clojure.pprint :as pp]
-            [webscraping.core :refer :all]))
+            [clojure.string :as str]
+            [webscraping.core :refer :all])
+  (:import (org.jsoup Jsoup)))
 
-(deftest a-test
-  (testing
-    "Fetch my website and check number of results"
-    (let [page-data
-         (fetch-web-page-data "https://markwatson.com")]
-      (pp/pprint page-data)
-      (is (= (count page-data) 2)))))
+(deftest no-anchors-test
+  (testing "Page with no anchor tags"
+    (let [html-doc (Jsoup/parse "<html><body><p>No links here.</p></body></html>")
+          anchors (get-html-anchors html-doc)]
+      (is (empty? anchors) "Expected no anchors from HTML with no links"))))
+
+(deftest relative-and-absolute-uris-test
+  (testing "Anchor URI resolution for relative and absolute paths"
+    (let [base-uri "http://example.com/docs/"
+          html-content "<html><body><a href=\"/page1\">Page 1</a> <a href=\"http://domain.com/page2\">Page 2</a> <a href=\"../page3\">Page 3</a> <a href=\"sub/page4\">Page 4</a><a href=\"page5.html\">Page 5</a></body></html>"
+          html-doc (. Jsoup parse html-content base-uri)
+          anchors (get-html-anchors html-doc)
+          uris (set (map :uri anchors))]
+      (is (contains? uris "http://example.com/page1"))
+      (is (contains? uris "http://domain.com/page2"))
+      (is (contains? uris "http://example.com/page3"))
+      (is (contains? uris "http://example.com/docs/sub/page4"))
+      (is (contains? uris "http://example.com/docs/page5.html")))))
 ~~~~~~~~
 
 Output might look like (most of the output is not shown):

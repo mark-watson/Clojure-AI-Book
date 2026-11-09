@@ -2,7 +2,7 @@
 
 In the earlier LLM chapters we wrote separate Clojure wrapper libraries for OpenAI, Google Gemini, and Ollama. Each wrapper had its own HTTP plumbing, JSON parsing, and response-extraction logic. While this approach is instructive (it teaches you how the REST APIs work at a low level) it also means that switching between providers requires learning a new API surface and maintaining separate code paths.
 
-The [litellm-clj](https://github.com/unravel-team/litellm-clj) library by the Unravel team solves this problem by providing a single, unified Clojure interface that works with multiple LLM providers. It is a Clojure port inspired by the popular Python [LiteLLM](https://github.com/BerriAI/litellm) project. You register a named model configuration once — specifying the provider, model name, and API key — and then call the same `router/completion` function regardless of whether the backend is OpenAI, Google Gemini, Anthropic, Mistral, Ollama, or OpenRouter. The library handles the provider-specific HTTP details, request formatting, and response normalization behind the scenes.
+The [litellm-clj](https://github.com/unravel-team/litellm-clj) library by the Unravel team solves this problem by providing a single, unified Clojure interface that works with multiple LLM providers. It is a Clojure port inspired by the popular Python [LiteLLM](https://github.com/BerriAI/litellm) project. You register a named model configuration once (specifying the provider, model name, and API key) and then call the same `router/completion` function regardless of whether the backend is OpenAI, Google Gemini, Anthropic, Mistral, Ollama, or OpenRouter. The library handles the provider-specific HTTP details, request formatting, and response normalization behind the scenes.
 
 For the full API documentation please refer to the [litellm-clj GitHub repository](https://github.com/unravel-team/litellm-clj) and the [cljdoc API reference](https://cljdoc.org/d/tech.unravel/litellm-clj/latest).
 
@@ -13,17 +13,17 @@ The source code for this chapter's example can be found at: **Clojure-AI-Book-Co
 The project uses three key dependencies: the **litellm-clj** library itself for the router abstraction, **clj-http** for the underlying HTTP calls, and **malli** for schema validation of request and response data. Here is the **project.clj**:
 
 ```clojure
-(defproject openai_api "0.1.0-SNAPSHOT"
+(defproject litellm-api "0.1.0-SNAPSHOT"
   :description "LiteLLM-CLJ Example"
   :url "https://markwatson.com"
   :license {:name "EPL-2.0 OR GPL-2.0-or-later WITH Classpath-exception-2.0"
             :url "https://www.eclipse.org/legal/epl-2.0/"}
-  :dependencies [[org.clojure/clojure "1.11.1"]
+  :dependencies [[org.clojure/clojure "1.12.6"]
                  [clj-http "3.12.3"]
-                 [org.clojure/data.json "2.3.1"]
+                 [org.clojure/data.json "2.5.2"]
                  [tech.unravel/litellm-clj "0.3.0-alpha"]
                  [metosin/malli "0.20.0-alpha2"]]
-  :repl-options {:init-ns litellm.core})
+  :repl-options {:init-ns litellm-api.core-test})
 ```
 
 You will need API keys for the providers you want to use. Set them as environment variables before running:
@@ -39,7 +39,7 @@ The core abstraction in litellm-clj is the **router**. The workflow is simple:
 2. **Call** `router/completion` with the configuration name and a standard message list. The request format follows the OpenAI chat completions convention: a vector of maps with `:role` and `:content` keys.
 3. **Extract** the generated text from the response using `router/extract-content`, which handles the provider-specific response format differences for you.
 
-This pattern means you can swap providers by changing a single `router/register!` call — the rest of your application code stays the same.
+This pattern means you can swap providers by changing a single `router/register!` call; the rest of your application code stays the same.
 
 The library currently supports the following providers: `:openai`, `:gemini`, `:anthropic`, `:mistral`, `:ollama`, and `:openrouter`.
 
@@ -68,7 +68,7 @@ Our first example registers an OpenAI configuration using the `gpt-4o-mini` mode
 {width: "80%"}
 ![Architecture for LiteLLM API example](FIG_litellm_api.jpg)
 
-Let's walk through this code. First, we require `litellm.router` and alias it as `router`. We then call `router/register!` with the keyword `:fast` as a name for this configuration. The configuration map specifies `:openai` as the provider, `"gpt-4o-mini"` as the model, and the API key from the environment. The name `:fast` is arbitrary — you could register multiple configurations (e.g., `:fast` for a small model, `:smart` for a large one) and switch between them in your application logic.
+Let's walk through this code. First, we require `litellm.router` and alias it as `router`. We then call `router/register!` with the keyword `:fast` as a name for this configuration. The configuration map specifies `:openai` as the provider, `"gpt-4o-mini"` as the model, and the API key from the environment. The name `:fast` is arbitrary: you could register multiple configurations (e.g., `:fast` for a small model, `:smart` for a large one) and switch between them in your application logic.
 
 The call to `router/completion` takes the configuration name and a map containing a `:messages` vector. This follows the OpenAI chat completions format that has become a de facto standard across LLM APIs. The `router/extract-content` helper function pulls the generated text string out of the provider-specific response structure.
 
@@ -100,7 +100,7 @@ The response structure is normalized by the library to follow a consistent shape
 
 ## Google Gemini Completions Example
 
-Switching to Google Gemini requires only a change to the `router/register!` call — the rest of the code is identical. This is the whole point of the litellm-clj abstraction: provider details are isolated in the registration step.
+Switching to Google Gemini requires only a change to the `router/register!` call; the rest of the code is identical. This is the whole point of the litellm-clj abstraction: provider details are isolated in the registration step.
 
 ```clojure
 (deftest gemini-completions-test
@@ -116,7 +116,7 @@ Switching to Google Gemini requires only a change to the `router/register!` call
      (is (not (nil? response))))))
  ```
 
-Notice that the only differences from the OpenAI example are the `:provider` keyword (`:gemini` instead of `:openai`), the `:model` name (`"gemini-2.5-flash"` instead of `"gpt-4o-mini"`), and the environment variable used for the API key (`GOOGLE_API_KEY` instead of `OPENAI_API_KEY`). The `router/completion` call and the `router/extract-content` helper are completely unchanged.
+Notice that the only differences from the OpenAI example are the `:provider` keyword (`:gemini` instead of `:openai`), the `:model` name (`"gemini-2.5-flash"` instead of `"gpt-4o-mini"`), and the environment variable used for the API key (`GOOGLE_API_KEY` instead of `OPENAI_API_KEY`). The `router/completion` call and the `router/extract-content` helper are unchanged.
 
  Here we run just this single test:
 
@@ -134,7 +134,7 @@ Ran 1 tests containing 1 assertions.
 ```
 
 
-You can see that the Gemini response is normalized into the same structure as the OpenAI response, though some fields differ in their populated values. The Gemini API does not currently report token usage through litellm-clj (the counts show as zero), and the `:id` field carries the response text rather than a unique identifier. These are artifacts of the library's alpha status — the important thing is that `router/extract-content` correctly pulls out the generated text regardless of these structural differences.
+You can see that the Gemini response is normalized into the same structure as the OpenAI response, though some fields differ in their populated values. The Gemini API does not currently report token usage through litellm-clj (the counts show as zero), and the `:id` field carries the response text rather than a unique identifier. These are artifacts of the library's alpha status; the important thing is that `router/extract-content` pulls out the generated text regardless of these structural differences.
 
 ## When to Use LiteLLM-CLJ vs. Direct API Wrappers
 
@@ -142,8 +142,8 @@ The direct API wrappers we built in earlier chapters (for OpenAI, Gemini, and Ol
 
 The litellm-clj router is better suited for applications where:
 
-- You want to **compare models** by easily switching between providers during development or A/B testing.
-- You are building a **production application** that needs provider redundancy — if one provider goes down, you can re-register with a fallback.
+- You want to **compare models** by switching between providers during development or A/B testing.
+- You are building a **production application** that needs provider redundancy: if one provider goes down, you can re-register with a fallback.
 - You want to **minimize boilerplate** and avoid maintaining separate HTTP client code for each provider.
 - Your use case is straightforward **text generation** (chat completions) without provider-specific features.
 

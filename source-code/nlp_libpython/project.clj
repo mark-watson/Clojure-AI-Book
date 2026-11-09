@@ -8,12 +8,11 @@
              "-XX:+DebugNonSafepoints"
              "-Dlibpython_clj.python_executable=.venv/bin/python"]
 
-   :dependencies [[org.clojure/clojure "1.11.1"]
-                  [clj-python/libpython-clj "2.026"]
-                  [clj-http "3.10.3"]
-                  [com.cemerick/url "0.1.1"]
-                  [org.clojure/data.csv "1.0.0"]
-                  [org.clojure/data.json "1.0.0"]]
+  :dependencies [[org.clojure/clojure "1.12.6"]
+                 [clj-python/libpython-clj "2.026"]
+                 [clj-http "3.12.3"]
+                 [org.clojure/data.csv "1.1.0"]
+                 [org.clojure/data.json "2.5.2"]]
   :main ^:skip-aot nlp-libpython-spacy.core
   :target-path "target/%s"
   :profiles {:uberjar {:aot :all

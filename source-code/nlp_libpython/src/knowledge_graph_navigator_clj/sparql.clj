@@ -1,13 +1,14 @@
 (ns knowledge-graph-navigator-clj.sparql
-  (:require [clj-http.client :as client])
-  (:require clojure.stacktrace)
-  (:require [cemerick.url :refer (url-encode)])
-  (:require [clojure.data.csv :as csv]))
+  (:require [clj-http.client :as client]
+            [clojure.stacktrace]
+            [clojure.data.csv :as csv])
+  (:import [java.net URLEncoder]))
 
 ;; Copied from https://github.com/mark-watson/clj-sparql
 
 (defn dbpedia [sparql-query]
-  (let [q (str "https://dbpedia.org//sparql?output=csv&query=" (url-encode sparql-query))
+  (let [q (str "https://dbpedia.org/sparql?output=csv&query="
+               (URLEncoder/encode sparql-query "UTF-8"))
         response (client/get q)
         body (:body response)]
     (csv/read-csv body)))

@@ -7,44 +7,46 @@
 
 (deftest completions-test
   (testing "gemini completions API"
-    (let [results
-          (gemini-api.core/generate-content "He walked to the river")]
-      (println results)
-      (is (= 0 0)))))
+    (with-redefs [clj-http.client/post
+                  (fn [_ _]
+                    {:status 200
+                     :body "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"He walked to the river bank.\"}]}}]}"})]
+      (let [results (gemini-api.core/generate-content "He walked to the river")]
+        (is (string? results))
+        (is (= "He walked to the river bank." results))))))
 
 (deftest summarize-test
   (testing "gemini summarize API"
-    (let [results
-          (gemini-api.core/summarize
-           some-text)]
-      (println results)
-      (is (= 0 0)))))
+    (with-redefs [clj-http.client/post
+                  (fn [_ _]
+                    {:status 200
+                     :body "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Jupiter is a gas giant.\"}]}}]}"})]
+      (let [results (gemini-api.core/summarize some-text)]
+        (is (string? results))
+        (is (= "Jupiter is a gas giant." results))))))
 
 (deftest question-answering-test
   (testing "gemini question-answering API"
-    (let [results
-          (gemini-api.core/generate-content
-            ;;"If it is not used for hair, a round brush is an example of what 1. hair brush 2. bathroom 3. art supplies 4. shower ?"
-           "Where is the Valley of Kings?"
-            ;"Where is San Francisco?"
-           )]
-      (println results)
-      (is (= 0 0)))))
+    (with-redefs [clj-http.client/post
+                  (fn [_ _]
+                    {:status 200
+                     :body "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Luxor, Egypt.\"}]}}]}"})]
+      (let [results (gemini-api.core/generate-content "Where is the Valley of Kings?")]
+        (is (= "Luxor, Egypt." results))))))
 
 ;; ── Google Search (grounding) ─────────────────────────────────────────────────
 
 (deftest search-test
   (testing "gemini Google Search grounding API"
-    (let [[text citations]
-          (gemini-api.core/generate-with-search-and-citations
-           "Who wrote the Clojure programming language?")]
-      (println "Search result text:" text)
-      (println "Citations:")
-      (doseq [{:keys [title uri]} citations]
-        (println " -" title uri))
-      ;; text should be a non-empty string
-      (is (string? text))
-      (is (pos? (count text))))))
+    (with-redefs [clj-http.client/post
+                  (fn [_ _]
+                    {:status 200
+                     :body "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Rich Hickey created Clojure.\"}]},\"groundingMetadata\":{\"groundingChunks\":[{\"web\":{\"title\":\"Clojure\",\"uri\":\"https://clojure.org\"}}]}}]}"})]
+      (let [[text citations]
+            (gemini-api.core/generate-with-search-and-citations
+             "Who wrote the Clojure programming language?")]
+        (is (= "Rich Hickey created Clojure." text))
+        (is (= [{:title "Clojure" :uri "https://clojure.org"}] (vec citations)))))))
 
 ;; ── Tool / Function calling ───────────────────────────────────────────────────
 
@@ -63,17 +65,26 @@
 
 (deftest tool-use-test
   (testing "gemini function/tool calling API"
-    (let [result
-          (gemini-api.core/generate-with-tools
-           "What is the weather like in Paris right now?"
-           [weather-tool-def]
-           {"get_weather" mock-get-weather})]
-      (println "Tool-use result:" result)
-      ;; The model should have issued a functionCall; our dispatch fn returns
-      ;; a string describing the weather.
-      (is (map? result))
-      (is (or (contains? result :text)
-              (contains? result :function-call)))
-      (when (contains? result :function-call)
-        (is (string? (:result result)))
-        (is (re-find #"Paris" (:result result)))))))
+    (with-redefs [clj-http.client/post
+                  (fn [_ _]
+                    {:status 200
+                     :body "{\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"get_weather\",\"args\":{\"location\":\"Paris\"}}}]}}]}"})]
+      (let [result
+            (gemini-api.core/generate-with-tools
+             "What is the weather like in Paris right now?"
+             [weather-tool-def]
+             {"get_weather" mock-get-weather})]
+        (is (map? result))
+        (is (contains? result :function-call))
+        (is (= "It is 72°F and sunny in Paris." (:result result)))))))
+
+(deftest chat-session-test
+  (testing "stateful chat-turn appends user and model turns"
+    (with-redefs [clj-http.client/post
+                  (fn [_ _]
+                    {:status 200
+                     :body "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hello there!\"}]}}]}"})]
+      (let [session (gemini-api.core/make-chat-session)
+            reply (gemini-api.core/chat-turn session "Hi")]
+        (is (= "Hello there!" reply))
+        (is (= 2 (count @session)))))))

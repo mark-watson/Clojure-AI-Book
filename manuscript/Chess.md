@@ -11,7 +11,7 @@ We will use the project file to manage both the main game entry point and a perf
   :url "https://github.com/mark-watson/Clojure-AI-Book"
   :license {:name "Apache License 2.0"
             :url "http://www.apache.org/licenses/LICENSE-2.0"}
-  :dependencies [[org.clojure/clojure "1.11.1"]]
+  :dependencies [[org.clojure/clojure "1.12.6"]]
   :main ^:skip-aot chess-game.cli
   :aliases {"perft" ["run" "-m" "chess-game.perft"]}
   :profiles {:uberjar {:aot :all}})

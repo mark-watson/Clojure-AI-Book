@@ -271,18 +271,18 @@ Knowledge of public APIs and usage patterns for the Clojure examples in Mark Wat
 **Build:** Leiningen
 **Deps:** `clj-http`, `org.clojure/data.json`
 **Server:** Requires Ollama running locally
-**Model:** `mistral:v0.3` (default, configurable via `*default-model*`)
+**Model:** `llama3.2:3b` (default, configurable via `*default-model*`)
 
 ### API (`ollama-api.core`)
 
-- `(completions prompt)` / `(completions prompt opts)` — Text completion via Ollama `/api/generate`. Returns response text.
-- `(chat messages)` / `(chat messages opts)` — Chat via Ollama `/api/chat`. Messages are `[{:role "user" :content "…"} …]`. Returns response text.
-- `(summarize text)` — Summarize text.
-- `(answer-question text)` — Answer a question.
+- `(completions prompt)` / `(completions prompt opts)` - Text completion via Ollama `/api/generate`. Returns response text.
+- `(chat messages)` / `(chat messages opts)` - Chat via Ollama `/api/chat`. Messages are `[{:role "user" :content "..."} ...]`. Returns response text.
+- `(summarize text)` - Summarize text.
+- `(answer-question text)` - Answer a question.
 
 Dynamic vars for configuration:
-- `*base-url*` — default `"http://localhost:11434"`
-- `*default-model*` — default `"mistral:v0.3"`
+- `*base-url*` - default `"http://localhost:11434"`
+- `*default-model*` - default `"llama3.2:3b"`
 
 ### Example
 
@@ -330,12 +330,12 @@ Dynamic vars for configuration:
 
 **Directory:** `brave_search/`
 **Build:** Leiningen
-**Deps:** `clj-http`, `cheshire`
+**Deps:** `clj-http`, `org.clojure/data.json`
 **Env var:** `BRAVE_SEARCH_API_KEY`
 
 ### API (`brave-search.core`)
 
-- `(brave-search query)` — Search the web via Brave Search API. Returns a vector of `[title url description]` triples.
+- `(brave-search query)` - Search the web via Brave Search API. Returns a vector of `[title url description]` triples.
 
 ### Example
 
@@ -352,20 +352,20 @@ Dynamic vars for configuration:
 
 **Directory:** `docs_qa/`
 **Build:** Leiningen
-**Deps:** `clojure.java.jdbc`, `openai-api` (internal)
+**Deps:** `openai-api` (internal)
 **Env var:** `OPENAI_API_KEY`
 
 ### API
 
 - **`vectordb.clj`** (`docs-qa.vectordb`):
-  - `(document-texts-from_dir dir-path)` — Read all files from a directory.
-  - `(document-texts-to-chunks strings)` — Break texts into 200-char chunks.
-  - `embeddings-with-chunk-texts` — Delay containing `[embedding chunk-text]` pairs.
+  - `(document-texts-from_dir dir-path)` - Read all files from a directory.
+  - `(document-texts-to-chunks strings)` - Break texts into 200-char chunks.
+  - `embeddings-with-chunk-texts` - Delay containing `[embedding chunk-text]` pairs.
 
 - **`core.clj`** (`docs-qa.core`):
-  - `(best-vector-matches query)` — Find best-matching text chunks using OpenAI embeddings (dot product > 0.79).
-  - `(answer-prompt prompt)` — Answer a question via OpenAI.
-  - `(-main)` — Interactive RAG loop: loads `./data/*.txt`, chunks, embeds, then prompts for queries.
+  - `(best-vector-matches query)` - Find best-matching text chunks using OpenAI embeddings (dot product > 0.79).
+  - `(answer-prompt prompt)` - Answer a question via OpenAI.
+  - `(-main)` - Interactive RAG loop: loads `./data/*.txt`, chunks, embeds, then prompts for queries.
 
 ### Example
 
@@ -381,7 +381,7 @@ lein run
 
 **Directory:** `knowledge_graph_navigator/`
 **Build:** Leiningen
-**Deps:** `clj-http`, `cemerick/url`, `org.clojure/data.csv`, `org.clojure/data.json`, `math.combinatorics`, Apache Jena
+**Deps:** `clj-http`, `org.clojure/data.csv`, `org.clojure/data.json`, `math.combinatorics`, Apache Jena
 **Server:** Uses DBpedia SPARQL endpoint
 
 ### Key Modules
@@ -497,18 +497,18 @@ lein run
 ## nlp_libpython
 
 **Directory:** `nlp_libpython/`
-**Build:** Leiningen
-**Deps:** `libpython-clj`, `clj-http`, `cemerick/url`, `data.csv`, `data.json`
-**Requires:** Python with spaCy installed, `en_core_web_sm` model
+**Build:** Leiningen (with `uv run`)
+**Deps:** `libpython-clj`, `clj-http`, `data.csv`, `data.json`
+**Requires:** Python virtual environment via `uv sync` with spaCy (`en_core_web_sm`) and Hugging Face `transformers`
 
 ### API (`nlp-libpython-spacy.core`)
 
-- `(text->tokens text)` — Tokenize text via spaCy.
-- `(text->pos text)` — Get part-of-speech tags.
-- `(text->tokens-and-pos text)` — Get `[token pos]` pairs.
-- `(text->entities text)` — Extract named entities as `[text label]` pairs.
-- `(qa question context-text)` — Transformer-based question answering.
-- `(spacy-qa-demo query)` — Combined NLP + KG + QA demo.
+- `(text->tokens text)` - Tokenize text via spaCy.
+- `(text->pos text)` - Get part-of-speech tags.
+- `(text->tokens-and-pos text)` - Get `[token pos]` pairs.
+- `(text->entities text)` - Extract named entities as `[text label]` pairs.
+- `(qa question context-text)` - Transformer-based question answering.
+- `(spacy-qa-demo query)` - Combined NLP + KG + QA demo.
 
 ### Example
 
@@ -592,15 +592,87 @@ lein run
 **Build:** Leiningen
 **Deps:** DL4J (Deeplearning4j)
 
-Demonstrates deep learning with the Wisconsin cancer dataset using DL4J Java interop.
+### API (`deeplearning-dl4j-clj.wisconsin-data`)
+
+- `(train-and-evaluate)` - Train and evaluate a feed-forward classification network on the Wisconsin cancer dataset. Returns `{:correct int :total int :accuracy double}`.
 
 ---
 
 ## datomic_local
 
 **Directory:** `datomic_local/`
+**Build:** Leiningen / deps.edn
+**Deps:** `com.datomic/local`
 
-Demonstrates Datomic local database operations from Clojure.
+### API (`datomic-local.core`)
+
+- `(add-Release client db-name artist-name release-name)` - Add an artist and release to a Datomic database.
+- `(query-releases db)` - Query all `[artist-name release-name]` tuples.
+
+---
+
+## chess-game
+
+**Directory:** `chess-game/`
+**Build:** Leiningen / deps.edn
+**Deps:** `org.clojure/clojure`
+
+### API
+
+- **`board.clj`** (`chess-game.board`):
+  - `(init-board)` - Return the initial chess board state.
+  - `(from-fen fen)` / `(to-fen state)` - Parse and serialize FEN strings.
+- **`movegen.clj`** (`chess-game.movegen`):
+  - `(generate-legal-moves state)` - Generate all legal moves for the active side.
+  - `(make-move state move)` - Apply a move and update board state and Zobrist hash.
+  - `(perft state depth)` - Count leaf nodes at `depth` for move generation verification.
+- **`eval.clj`** (`chess-game.eval`):
+  - `(evaluate state)` - Static board evaluation (material + piece-square tables).
+- **`engine.clj`** (`chess-game.engine`):
+  - `(get-best-move state max-depth time-limit-ms)` - Iterative deepening alpha-beta search with transposition table, quiescence search, and killer/history heuristics.
+
+---
+
+## litellm_api
+
+**Directory:** `litellm_api/`
+**Build:** Leiningen / deps.edn
+**Deps:** `tech.unravel/litellm-clj`, `clj-http`, `org.clojure/data.json`, `metosin/malli`
+**Env vars:** `OPENAI_API_KEY`, `GOOGLE_API_KEY`
+
+### API (`litellm.router`)
+
+- `(router/register! config-key {:provider :openai|:gemini|... :model "..." :config {:api-key ...}})` - Register a named model configuration.
+- `(router/completion config-key {:messages [{:role :user :content "..."}]})` - Execute a chat completion request.
+- `(router/extract-content response)` - Extract the assistant text from a normalized response.
+
+---
+
+## humble-ui-app-dev
+
+**Directory:** `humble-ui-app-dev/`
+**Build:** deps.edn / Leiningen
+**Deps:** `io.github.humbleui/humbleui`, `org.apache.pdfbox/pdfbox`, `org.clojure/data.json`
+**Env vars:** `GOOGLE_API_KEY`, `OPENAI_API_KEY`
+
+### API
+
+- **`apps.hello`**: Basic reactive greeting desktop UI (`*name`, `*greeting`, `greet`).
+- **`apps.chat`**: Multi-provider AI desktop chat client (`call-gemini`, `call-openai`, `call-ollama`).
+- **`apps.pdf-viewer`**: Desktop PDF viewer using Apache PDFBox (`load-pdf`, `go-to-page`).
+
+---
+
+## vectordb_semantic_search_python
+
+**Directory:** `vectordb_semantic_search_python/`
+**Build:** Leiningen (with `uv run`)
+**Deps:** `clj-python/libpython-clj`, Python `chromadb`
+
+### API (`vectordb-semantic-search-python.core`)
+
+- `(add-documents! collection-name documents metadatas ids)` - Upsert documents and metadata into a persistent ChromaDB collection.
+- `(query-documents collection-name query-text n-results)` - Semantic search returning a vector of `{:id :document :metadata :distance}` Clojure maps.
 
 ---
 

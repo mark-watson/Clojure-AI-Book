@@ -27,10 +27,9 @@
        (nlp text)))
 
 (defn text->entities [text]
-  (println "!! text/entities text:" text)
-  (map (fn [entity] [(py.- entity text)  (py.- entity label_)])
+  (map (fn [entity] [(py.- entity text) (py.- entity label_)])
        (py.- (nlp text) ents)))
-  
+
 (defn qa
   "Use Transformer model for question answering"
   [question context-text]
@@ -44,12 +43,9 @@
         entities (text->entities natural-language-query)
         get-text-fn
         (fn [entity]
-          (clojure.string/join
-           " "
-           (for [entity entities]
-             (kgn/dbpedia-get-entity-text-by-name
-              (first entity)
-              (get entity-map (second entity))))))
+          (kgn/dbpedia-get-entity-text-by-name
+           (first entity)
+           (get entity-map (second entity))))
         context-text
         (clojure.string/join
           " "

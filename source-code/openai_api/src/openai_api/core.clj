@@ -24,6 +24,8 @@
       :message)
      :content)))
 
+;; (completions "what is 1 + 14?")
+
 (defn summarize [text]
   (completions (str "Summarize the following text:\n\n" text)))
 
@@ -31,26 +33,22 @@
   "Use the OpenAI API for question answering"
   [text]
   (completions (str "Answer the following question:\n\n" text)))
-  
 
 (defn embeddings [text]
   (try
-    (let* [body
-           (str
-            "{\"input\": \""
-            (clojure.string/replace
-             (clojure.string/replace text #"[\" \n :]" " ")
-             #"\s+" " ")
-            "\", \"model\": \"text-embedding-ada-002\"}")
-           json-results
-           (client/post
-            "https://api.openai.com/v1/embeddings"
-            {:accept :json
-             :headers
-             {"Content-Type"  "application/json"
-              "Authorization" (str "Bearer " api-key)}
-             :body   body})]
-          ((first ((json/read-str (json-results :body)) "data")) "embedding"))
+    (let [clean-text (-> text
+                         (clojure.string/replace #"[\" \n :]" " ")
+                         (clojure.string/replace #"\s+" " "))
+          body (json/write-str {:input clean-text
+                                :model "text-embedding-ada-002"})
+          response (client/post
+                    "https://api.openai.com/v1/embeddings"
+                    {:accept :json
+                     :headers {"Content-Type"  "application/json"
+                               "Authorization" (str "Bearer " api-key)}
+                     :body body})
+          parsed (json/read-str (:body response) :key-fn keyword)]
+      (-> parsed :data first :embedding))
     (catch Exception e
       (println "Error:" (.getMessage e))
       "")))

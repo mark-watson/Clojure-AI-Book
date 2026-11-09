@@ -8,13 +8,13 @@
   ;; Dependencies – mirrors the Maven pom.xml
   ;; -------------------------------------------------------------------------
   :dependencies
-  [[org.clojure/clojure "1.12.0"]
+  [[org.clojure/clojure "1.12.6"]
    ;; AgentScope all-in-one (includes DashScope SDK + core framework)
    [io.agentscope/agentscope "1.0.9"]
    ;; Google GenAI SDK for Gemini model support
-   [com.google.genai/google-genai "1.44.0"]
+   [com.google.genai/google-genai "1.45.0"]
    ;; SLF4J simple logging
-   [org.slf4j/slf4j-simple "2.0.13"]]
+   [org.slf4j/slf4j-simple "2.0.18"]]
 
   ;; -------------------------------------------------------------------------
   ;; Source paths

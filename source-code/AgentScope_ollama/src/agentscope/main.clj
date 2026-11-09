@@ -1,5 +1,5 @@
 (ns agentscope.main
-  "AgentScope ReActAgent demo using Ollama (qwen3-max).
+  "AgentScope ReActAgent demo using Ollama (nemotron-3-nano:4b).
 
    Ensure Ollama is running locally on http://localhost:11434 before running:
      lein run"

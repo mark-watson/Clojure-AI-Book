@@ -1,6 +1,6 @@
 # Using the OpenAI APIs
 
-I have been working as an artificial intelligence practitioner since 1982 and most of my early use of LLMs was using ChatGPT and the OpenAI APIs. I now in 2026 mostly use the Google Gemini APIs and local models, but I still also frequently use the small, fast, and inexpensive OpenAI gpt-5-nano model, which we will also use here.
+I have been working as an artificial intelligence practitioner since 1982 and most of my early use of LLMs was using ChatGPT and the OpenAI APIs. I now in 2026 mostly use the Google Gemini APIs and local models, but I still also frequently use the small, fast, and inexpensive OpenAI gpt-5.4-nano model, which we will also use here.
 
 Let's start by jumping into the example code.
 
@@ -13,7 +13,7 @@ The library that I wrote for this chapter supports four functions: completing te
 
 Given the examples from [https://platform.openai.com](https://platform.openai.com) (will require you to login) and the Clojure examples here, you should be able to modify my example code to use any of the functionality that OpenAI documents.
 
-We will look closely at the function **completions** and then just look at the small differences to the other example functions. The definitions for all four exported functions are kept in the file **src/openai_api/core.clj***. You need to request an API key (I had to wait a few weeks to receive my key) and set the value of the environment variable **OPENAI_KEY** to your key. You can add a statement like:
+We will look closely at the function **completions** and then just look at the small differences to the other example functions. The definitions for all four exported functions are kept in the file **src/openai_api/core.clj**. You need to request an API key and set the value of the environment variable **OPENAI_API_KEY** to your key. You can add a statement like:
 
 {linenos=off}
 ~~~~~~~~
@@ -97,7 +97,7 @@ The file **src/openai_api/core.clj** contains the implementation of our wrapper 
   (:require [clj-http.client :as client])
   (:require [clojure.data.json :as json]))
 
-(def model2 "gpt-5-nano")
+(def model2 "gpt-5.4-nano")
 
 (def api-key (System/getenv "OPENAI_API_KEY"))
 
@@ -120,36 +120,28 @@ The file **src/openai_api/core.clj** contains the implementation of our wrapper 
      :content)))
 
 (defn summarize [text]
-  (completions (str "Summarize the following text:
-
-" text)))
+  (completions (str "Summarize the following text:\n\n" text)))
 
 (defn answer-question
   "Use the OpenAI API for question answering"
   [text]
-  (completions (str "Answer the following question:
-
-" text)))
+  (completions (str "Answer the following question:\n\n" text)))
 
 (defn embeddings [text]
   (try
-    (let* [body
-           (str
-            "{\"input\": \""
-            (clojure.string/replace
-             (clojure.string/replace text #"[\" 
- :]" " ")
-             #"\s+" " ")
-            "\", \"model\": \"text-embedding-ada-002\"}")
-           json-results
-           (client/post
-            "https://api.openai.com/v1/embeddings"
-            {:accept :json
-             :headers
-             {"Content-Type"  "application/json"
-              "Authorization" (str "Bearer " api-key)}
-             :body   body})]
-          ((first ((json/read-str (json-results :body)) "data")) "embedding"))
+    (let [clean-text (-> text
+                         (clojure.string/replace #"[\" \n :]" " ")
+                         (clojure.string/replace #"\s+" " "))
+          body (json/write-str {:input clean-text
+                                :model "text-embedding-ada-002"})
+          response (client/post
+                    "https://api.openai.com/v1/embeddings"
+                    {:accept :json
+                     :headers {"Content-Type"  "application/json"
+                               "Authorization" (str "Bearer " api-key)}
+                     :body body})
+          parsed (json/read-str (:body response) :key-fn keyword)]
+      (-> parsed :data first :embedding))
     (catch Exception e
       (println "Error:" (.getMessage e))
       "")))
@@ -185,7 +177,7 @@ openai-api.core=> (def some-text
              #_=>   "Jupiter is the fifth planet from the Sun and the largest in the Solar System. It is a gas giant with a mass one-thousandth that of the Sun, but two-and-a-half times that of all the other planets in the Solar System combined. Jupiter is one of the brightest objects visible to the naked eye in the night sky, and has been known to ancient civilizations since before recorded history. It is named after the Roman god Jupiter.[19] When viewed from Earth, Jupiter can be bright enough for its reflected light to cast visible shadows,[20] and is on average the third-brightest natural object in the night sky after the Moon and Venus.")
 #'openai-api.core/some-text
 
-openai-api.core=> (openai-api.core/summarize some-text openai-api.core=> (openai-api.core/summarize some-text)
+openai-api.core=> (openai-api.core/summarize some-text)
 "Jupiter is classified as a gas giant along with Saturn, Uranus, and Neptune. Jupiter is composed primarily of gaseous and liquid matter.[21] It is the largest of the four giant planets in the Solar System and hence its largest planet. It has a diameter of 142,984 km at its equator, which is 0.11 times the diameter of Earth. Jupiter is a gas giant because the mass of the planet"
 ~~~~~~~~
 

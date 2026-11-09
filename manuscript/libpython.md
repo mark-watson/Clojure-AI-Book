@@ -17,7 +17,7 @@ To get started using **libpython-clj2** I want to direct you toward two resource
 
 - [libpython-clj GitHub repository](https://github.com/clj-python/libpython-clj)
 
-I suggest bookmarking the **libpython-clj2** GitHub repository for reference and note that we now use version .
+I suggest bookmarking the **libpython-clj2** GitHub repository for reference and note that we now use version 2.026.
 
 ## Setting Up the Project with uv
 
@@ -178,12 +178,11 @@ I combined the three examples we just saw in one project for this chapter. Let's
              "-XX:+UnlockDiagnosticVMOptions"
              "-XX:+DebugNonSafepoints"
              "-Dlibpython_clj.python_executable=.venv/bin/python"]
-   :dependencies [[org.clojure/clojure "1.11.1"]
+   :dependencies [[org.clojure/clojure "1.12.6"]
                   [clj-python/libpython-clj "2.026"]
-                  [clj-http "3.10.3"]
-                  [com.cemerick/url "0.1.1"]
-                  [org.clojure/data.csv "1.0.0"]
-                  [org.clojure/data.json "1.0.0"]]
+                  [clj-http "3.12.3"]
+                  [org.clojure/data.csv "1.1.0"]
+                  [org.clojure/data.json "2.5.2"]]
   :main ^:skip-aot nlp-libpython-spacy.core
   :target-path "target/%s"
   :profiles
@@ -264,7 +263,7 @@ The combined demo that uses **spaCY**, the transformer model, and queries the pu
        (nlp text)))
 
 (defn text->entities [text]
-  (map (fn [entity] (py.- entity label_))
+  (map (fn [entity] [(py.- entity text) (py.- entity label_)])
        (py.- (nlp text) ents)))
 
 (defn qa
@@ -284,16 +283,14 @@ The combined demo that uses **spaCY**, the transformer model, and queries the pu
         (fn [entity]
           (clojure.string/join
            " "
-           (for [entity entities]
-             (kgn/dbpedia-get-entity-text-by-name
-              (first entity)
-              (get entity-map (second entity))))))
+           (kgn/dbpedia-get-entity-text-by-name
+            (first entity)
+            (get entity-map (second entity)))))
         context-text
         (clojure.string/join
           " "
           (for [entity entities]
             (get-text-fn entity)))
-        _ (println "* * context text:" context-text)
         answer (qa natural-language-query context-text)]
     answer))
 
@@ -339,7 +336,7 @@ def answer (query_text,context_text):
   return answer
 ~~~~~~~~
 
-Lines 3-7 specify a pre-trained model and tokenizer. The `answer` function includes a guard for empty context text — this can happen when the DBPedia SPARQL query returns no results for a particular entity.
+Lines 3-7 specify a pre-trained model and tokenizer. The `answer` function includes a guard for empty context text, which can happen when the DBPedia SPARQL query returns no results for a particular entity.
 
 Writing a Python wrapper that is called from your Clojure code is a good approach if, for example, you had existing Python code that uses TensorFlow or PyTorch, or there was a complete application written in Python that you wanted to use from Clojure. While it is possible to do everything in Clojure calling directly into Python libraries it is sometimes simpler to write Python wrappers that define top level functions that you need in your Clojure project.
 

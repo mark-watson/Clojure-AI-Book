@@ -91,7 +91,7 @@
   (vec (for [sq (range 64)]
          (vec (concat (get ROOK-RAYS sq) (get BISHOP-RAYS sq))))))
 
-;; Zobrist hashing — deterministic seeded 64-bit PRNG
+;; Zobrist hashing: deterministic seeded 64-bit PRNG
 (defn- create-rng [seed]
   (let [state (atom (bit-or (long seed) 1))]
     (fn []

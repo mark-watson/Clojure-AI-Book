@@ -1,5 +1,6 @@
 (ns vectordb-semantic-search-python.core
-  (:require [libpython-clj2.require :refer [require-python]]
+  (:require [clojure.walk :as walk]
+            [libpython-clj2.require :refer [require-python]]
             [libpython-clj2.python :as py :refer [py. py.-]]))
 
 ;; Initialize Python pointing to our local uv venv Python executable
@@ -15,9 +16,9 @@
   (db/add_documents collection-name documents metadatas ids))
 
 (defn query-documents
-  "Queries a collection for similarity. Returns a Clojure data structure containing matching documents."
+  "Queries a collection for similarity. Returns a Clojure vector of maps with keyword keys."
   [collection-name query-text n-results]
-  (db/query_documents collection-name query-text n-results))
+  (walk/keywordize-keys (py/->jvm (db/query_documents collection-name query-text n-results))))
 
 (defn -main
   [& _]

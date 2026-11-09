@@ -1,8 +1,8 @@
-{:paths ["src"]
- :deps {org.clojure/clojure {:mvn/version "1.12.0"}
+{:paths ["src" "test"]
+ :deps {org.clojure/clojure {:mvn/version "1.12.6"}
         io.agentscope/agentscope {:mvn/version "1.0.9"}
-        com.google.genai/google-genai {:mvn/version "1.44.0"}
-        org.slf4j/slf4j-simple {:mvn/version "2.0.13"}}
+        com.google.genai/google-genai {:mvn/version "1.45.0"}
+        org.slf4j/slf4j-simple {:mvn/version "2.0.18"}}
  :aliases
  {:run-main {:main-opts ["-m" "agentscope.main"]}
   :run-tool-use {:main-opts ["-m" "agentscope.tool-use"]}}}

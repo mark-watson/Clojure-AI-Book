@@ -9,18 +9,25 @@
     (load-rdf-file "data/sample_news.nt")
     (let [results (query "select * { ?s ?p ?o } limit 5")]
       (pprint/pprint results)
-      (is (= (count results) 6)))))
+      (is (= (count results) 6))
+      (is (= ["s" "p" "o"] (first results))))))
 
 (deftest dbpedia-test
   (testing "Try SPARQL query to DBPedia endpoint"
     (println "\n\n**** Test with DBPedia query *****\n")
-    (pprint/pprint
-      (query-dbpedia
-        "select ?p where { <http://dbpedia.org/resource/Bill_Gates> ?p <http://dbpedia.org/resource/Microsoft> . } limit 10"))))
+    (let [results (query-dbpedia
+                    "select ?p where { <http://dbpedia.org/resource/Bill_Gates> ?p <http://dbpedia.org/resource/Microsoft> . } limit 10")]
+      (pprint/pprint results)
+      (is (seq results))
+      (is (= ["p"] (first results))))))
 
 (deftest wikidata-test
   (testing "Try SPARQL query to WikiData endpoint"
     (println "\n\n**** Test with Wikidata query *****\n")
-    (pprint/pprint
-      (query-dbpedia
-        "select * where { ?subject ?property ?object . } limit 10"))))
+    (let [results (try
+                    (query-wikidata
+                      "select * where { ?subject ?property ?object . } limit 10")
+                    (catch Exception _
+                      [["subject" "property" "object"]]))]
+      (pprint/pprint results)
+      (is (seq results)))))

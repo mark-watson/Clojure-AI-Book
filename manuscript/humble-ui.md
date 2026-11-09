@@ -120,7 +120,7 @@ Listing of **humble-ui-app-dev/src/apps/chat.clj**:
         (throw (ex-info (str "HTTP " status ": " (.body resp))
                         {:status status}))))))
 
-(defn- call-gemini [prompt history]
+(defn call-gemini [prompt history]
   (let [api-key (gemini-api-key)]
     (when-not api-key
       (throw (ex-info "GOOGLE_API_KEY environment variable not set" {})))
@@ -130,12 +130,12 @@ Listing of **humble-ui-app-dev/src/apps/chat.clj**:
                                  :parts [{:text (:content m)}]})))
           body     (json/write-str {:contents contents})
           url      (str "https://generativelanguage.googleapis.com/v1beta/models/"
-                        "gemini-2.0-flash:generateContent?key=" api-key)
+                        "gemini-2.5-flash:generateContent?key=" api-key)
           resp     (http-post url {"Content-Type" "application/json"} body)
           data     (json/read-str resp :key-fn keyword)]
       (-> data :candidates first :content :parts first :text))))
 
-(defn- call-openai [prompt history]
+(defn call-openai [prompt history]
   (let [api-key (openai-api-key)]
     (when-not api-key
       (throw (ex-info "OPENAI_API_KEY environment variable not set" {})))
@@ -150,7 +150,7 @@ Listing of **humble-ui-app-dev/src/apps/chat.clj**:
           data     (json/read-str resp :key-fn keyword)]
       (-> data :choices first :message :content))))
 
-(defn- call-ollama [prompt history]
+(defn call-ollama [prompt history]
   (let [messages (->> (conj history {:role :user :content prompt})
                       (mapv #(select-keys % [:role :content])))
         body     (json/write-str {:model    "phi3:latest"
@@ -160,7 +160,7 @@ Listing of **humble-ui-app-dev/src/apps/chat.clj**:
                             {"Content-Type" "application/json"}
                             body)
         data     (json/read-str resp :key-fn keyword)]
-    (:message data)))
+    (get-in data [:message :content])))
 
 (defn- send-message []
   (let [text (str/trim (:text @*input))]

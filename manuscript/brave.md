@@ -26,10 +26,10 @@ It takes very little code to access the Brave search APIs. Here we define a func
 
 {lang="clojure",linenos=off}
 ~~~~~~~~
-(ns brave-search.core 
+(ns brave-search.core
   (:require [clj-http.client :as client]
-             [cheshire.core :as json]
-             [clojure.pprint :refer [pprint]]))
+            [clojure.data.json :as json]
+            [clojure.pprint :refer [pprint]]))
 
 ;; define the environment variable "BRAVE_SEARCH_API_KEY" with the value of your Brave search API key
 
@@ -44,7 +44,7 @@ It takes very little code to access the Brave search APIs. Here we define a func
                                        :query-params params})
 
         ;; Pull out results
-        results (get-in (json/parse-string (:body response) true) [:web :results])
+        results (get-in (json/read-str (:body response) :key-fn keyword) [:web :results])
 
         ;; Create a vector of vectors containing title, URL, and description
         res (mapv (fn [result]

@@ -90,7 +90,7 @@
     (ollama/set-base-url! "http://custom.url:1234")
     (is (= "http://custom.url:1234" ollama/*base-url*))
     ;; Reset to defaults
-    (ollama/set-model! "mistral:v0.3")
+    (ollama/set-model! "llama3.2:3b")
     (ollama/set-base-url! "http://localhost:11434")))
 
 (deftest mock-completions-with-model-test
