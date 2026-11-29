@@ -12,7 +12,7 @@ I have been developing commercial Artificial Intelligence (AI) tools and applica
 
 If you read my eBooks free online then please consider tipping me [https://markwatson.com/#tip](https://markwatson.com/#tip).
 
-The latest updates to this book (August and December 2025) features more Large Language Models (LLMs) examples for Gemini, Gemini via the Gogle Java Gemini SDK, and the universal LLM interface library LiteLLM for accessing many models from many providers.
+The latest updates to this book (August and December 2025) features more Large Language Models (LLMs) examples for Gemini, Gemini via the Google Java Gemini SDK, and the universal LLM interface library LiteLLM for accessing many models from many providers.
 
 {width: "60%"}
 ![Mark Watson](Mark.png)
@@ -91,5 +91,5 @@ I produced the manuscript for this book using the [leanpub.com](http://leanpub.c
 
 Thanks to Alex Ott who rewrote a few of the example programs with a better Clojure style.
 
-Thanks to the following people who found typos in this and earlier book editions: Roger Erens
+Thanks to the following people who found typos in this and earlier book editions: Roger Erens, Louis Luangkesorn
 
