@@ -149,6 +149,7 @@ Here is the library implementation, we will discuss the code after the listing:
 (ns gemini-api.core
   (:require [clj-http.client :as client]
             [clojure.data.json :as json]
+            [clojure.string :as str]
             [clojure.tools.logging :as log]))
 
 ;;;; ── Configuration ──────────────────────────────────────────────────────────
@@ -156,35 +157,37 @@ Here is the library implementation, we will discuss the code after the listing:
 (def model "gemini-2.5-flash")   ; default model
 
 (def google-api-key (System/getenv "GOOGLE_API_KEY"))
-(when (nil? google-api-key)
-  (log/error "GOOGLE_API_KEY environment variable not set!"))
 
 (def base-url "https://generativelanguage.googleapis.com/v1beta/models")
 
 ;;;; ── Helpers ─────────────────────────────────────────────────────────────────
 
 (defn- api-url
-  "Build a full API endpoint URL."
+  "Build a full API endpoint URL. The API key is sent in a header (see
+   post-json), never in the URL, so it cannot leak into logs or exceptions."
   ([endpoint] (api-url model endpoint))
   ([model-id endpoint]
-   (str base-url "/" model-id ":" endpoint "?key=" google-api-key)))
+   (str base-url "/" model-id ":" endpoint)))
 
 (defn- post-json
-  "POST body (a Clojure map) to url; return parsed JSON response as a map."
+  "POST body (a Clojure map) to url; return parsed JSON response as a map.
+   Throws ExceptionInfo when the API key is missing or the API returns a
+   non-2xx status (ex-data contains :status and :body)."
   [url body]
-  (let [opts {:body            (json/write-str body)
-              :content-type    :json
-              :accept          :json
-              :socket-timeout     30000
-              :connection-timeout 10000}]
-    (try
-      (let [resp (client/post url opts)]
-        (json/read-str (:body resp) :key-fn keyword))
-      (catch Exception e
-        (log/error "Request error:" (.getMessage e))
-        (when-let [rb (-> e ex-data :body)]
-          (log/error "Response body:" rb))
-        nil))))
+  (when (empty? google-api-key)
+    (throw (ex-info "GOOGLE_API_KEY environment variable not set" {})))
+  (let [resp (client/post url {:body               (json/write-str body)
+                               :headers            {"x-goog-api-key" google-api-key}
+                               :content-type       :json
+                               :accept             :json
+                               :socket-timeout     60000
+                               :connection-timeout 10000
+                               :throw-exceptions   false})]
+    (if (client/success? resp)
+      (json/read-str (:body resp) :key-fn keyword)
+      (throw (ex-info (str "Gemini API error: HTTP " (:status resp))
+                      {:status (:status resp)
+                       :body   (:body resp)})))))
 
 (defn- extract-text
   "Pull the main generated text out of a parsed API response."
@@ -216,9 +219,7 @@ Here is the library implementation, we will discuss the code after the listing:
 ;; (generate-content "What is 2+2?" :system "You are a concise math tutor.")
 
 (defn summarize [text]
-  (generate-content (str "Summarize the following text:
-
-" text)))
+  (generate-content (str "Summarize the following text:\n\n" text)))
 
 ;;;; ── Token counting ──────────────────────────────────────────────────────────
 
@@ -302,10 +303,9 @@ Here is the library implementation, we will discuss the code after the listing:
   [prompt tool-defs dispatch-fns
    & {:keys [model-id system]
       :or   {model-id model}}]
-  (let [fn-decls (mapv (fn [td] {:functionDeclaration td}) tool-defs)
-        body     (cond-> {:contents [{:role  "user"
+  (let [body     (cond-> {:contents [{:role  "user"
                                       :parts [{:text prompt}]}]
-                          :tools    [{:functionDeclarations (mapv :functionDeclaration fn-decls)}]}
+                          :tools    [{:functionDeclarations (vec tool-defs)}]}
                    system (assoc :systemInstruction {:parts [{:text system}]}))
         resp     (post-json (api-url model-id "generateContent") body)]
     (let [candidate (first (:candidates resp))
@@ -321,7 +321,7 @@ Here is the library implementation, we will discuss the code after the listing:
             (do (log/warn "No dispatch function for tool:" fname)
                 {:function-call fc :result nil})))
         ;; Regular text response
-        {:text (get-in (first parts) [:text])}))))
+        {:text (some :text parts)}))))
 
 ;; ── Example: single tool call ─────────────────────────────────────────────────
 ;;
@@ -351,15 +351,16 @@ Here is the library implementation, we will discuss the code after the listing:
 (defn chat-turn
   "Send USER-MSG in the context of SESSION (an atom returned by make-chat-session).
    Appends both the user message and the model reply to the session history.
-   Returns the model's reply text."
+   Returns the model's reply text. If the request fails or the model returns
+   no text, the session history is left unchanged."
   [session user-msg & {:keys [model-id] :or {model-id model}}]
   (let [user-turn {:role "user" :parts [{:text user-msg}]}
         history   (conj @session user-turn)
         body      {:contents history}
         resp      (post-json (api-url model-id "generateContent") body)
-        reply     (extract-text resp)
-        model-turn {:role "model" :parts [{:text (or reply "")}]}]
-    (swap! session conj user-turn model-turn)
+        reply     (extract-text resp)]
+    (when reply
+      (swap! session conj user-turn {:role "model" :parts [{:text reply}]}))
     reply))
 
 (defn chat-repl
@@ -370,7 +371,7 @@ Here is the library implementation, we will discuss the code after the listing:
     (loop []
       (print "You: ") (flush)
       (let [input (read-line)]
-        (when (and input (not= (clojure.string/trim input) "quit"))
+        (when (and input (not= (str/trim input) "quit"))
           (let [reply (chat-turn session input)]
             (println "Gemini:" reply))
           (recur))))))
@@ -378,9 +379,14 @@ Here is the library implementation, we will discuss the code after the listing:
 ;; (chat-repl)
 ```
 
-This Clojure code is designed to interact with Google's Gemini API to generate text content and specifically to summarize text. It sets up the necessary components to communicate with the API, including importing libraries for making HTTP requests and handling JSON data.  Crucially, it retrieves your Google API key from an environment variable, ensuring secure access. The code also defines configuration like the Gemini model to use and the base API endpoint URL.  It's structured within a Clojure namespace for organization and includes basic error handling and debug printing to aid in development and troubleshooting.
 
-The core of the functionality lies in the **generate-content** function. This function takes a text prompt as input, constructs the API request URL with the chosen model and your API key, and then sends this request to Google's servers.  It handles the API response, parsing the JSON result to extract the generated text content. The code also checks for potential errors, both in the API request itself and in the structure of the response, providing informative error messages if something goes wrong.  Building on this, the function **summarize** offers a higher-level interface, taking text as input and using generate-content to send a "summarize" prompt to the API, effectively providing a convenient way to get text summaries using the Gemini models.
+This Clojure code calls Google's Gemini API to generate text content and to summarize text. It uses libraries for making HTTP requests and handling JSON data, and reads your Google API key from the environment variable **GOOGLE_API_KEY**. The code also defines the Gemini model to use and the base API endpoint URL.
+
+All requests go through the private function **post-json**. It sends the API key in the **x-goog-api-key** HTTP header instead of a **?key=** URL parameter. URLs often end up in proxy logs, HTTP debug output, and exception messages, so a key in the URL can leak; a header avoids that. When the key is missing or the API returns a non-2xx status, **post-json** throws an **ex-info** exception whose data holds the HTTP **:status** and response **:body**, so callers can tell a failed request from an empty answer.
+
+The core of the functionality lies in the **generate-content** function. This function takes a text prompt, builds the API request URL for the chosen model, and sends the request to Google's servers. It parses the JSON result to extract the generated text and logs a warning when the response holds no text. Building on this, the function **summarize** sends a "summarize" prompt through **generate-content**, giving a convenient way to get text summaries from the Gemini models.
+
+The function **generate-with-tools** passes your tool definitions to the API unchanged in the **functionDeclarations** field. The function **chat-turn** adds the user message and model reply to the session history only when the model returns text, so a failed request does not leave an empty reply in the history.
 
 ## (New) Gemini Client Library Using Google’s Java SDK for Gemini
 

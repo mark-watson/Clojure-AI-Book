@@ -7,7 +7,8 @@
 
 (deftest completions-test
   (testing "OpenAI completions API"
-    (with-redefs [clj-http.client/post
+    (with-redefs [openai-api.core/api-key "test-key"
+                  clj-http.client/post
                   (fn [_ _]
                     {:status 200
                      :body "{\"choices\":[{\"message\":{\"content\":\"He walked to the river and watched the water flow.\"}}]}"})]
@@ -17,7 +18,8 @@
 
 (deftest summarize-test
   (testing "OpenAI summarize API"
-    (with-redefs [clj-http.client/post
+    (with-redefs [openai-api.core/api-key "test-key"
+                  clj-http.client/post
                   (fn [_ _]
                     {:status 200
                      :body "{\"choices\":[{\"message\":{\"content\":\"Jupiter is the largest planet in the Solar System.\"}}]}"})]
@@ -27,7 +29,8 @@
 
 (deftest question-answering-test
   (testing "OpenAI question-answering API"
-    (with-redefs [clj-http.client/post
+    (with-redefs [openai-api.core/api-key "test-key"
+                  clj-http.client/post
                   (fn [_ _]
                     {:status 200
                      :body "{\"choices\":[{\"message\":{\"content\":\"The Valley of the Kings is in Egypt.\"}}]}"})]
@@ -36,10 +39,33 @@
 
 (deftest embeddings-and-dot-product-test
   (testing "OpenAI embeddings and dot-product"
-    (with-redefs [clj-http.client/post
+    (with-redefs [openai-api.core/api-key "test-key"
+                  clj-http.client/post
                   (fn [_ _]
                     {:status 200
                      :body "{\"data\":[{\"embedding\":[0.5,0.5,0.5,0.5]}]}"})]
       (let [emb (openai-api.core/embeddings "Hello world")]
         (is (= [0.5 0.5 0.5 0.5] emb))
         (is (= 1.0 (openai-api.core/dot-product emb emb)))))))
+
+(deftest error-handling-test
+  (testing "non-2xx responses throw ex-info with status and body"
+    (with-redefs [openai-api.core/api-key "test-key"
+                  clj-http.client/post (fn [_ _] {:status 401 :body "{\"error\":\"bad key\"}"})]
+      (let [e (try (completions "hi") nil (catch clojure.lang.ExceptionInfo e e))]
+        (is (some? e))
+        (is (= 401 (:status (ex-data e))))
+        (is (re-find #"bad key" (:body (ex-data e)))))
+      (is (thrown? clojure.lang.ExceptionInfo (embeddings "hi")))))
+  (testing "missing API key throws"
+    (with-redefs [openai-api.core/api-key nil]
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"OPENAI_API_KEY"
+                            (completions "hi")))))
+  (testing "embeddings sends the text unchanged"
+    (let [sent (atom nil)]
+      (with-redefs [openai-api.core/api-key "test-key"
+                    clj-http.client/post (fn [_ opts]
+                                           (reset! sent (clojure.data.json/read-str (:body opts)))
+                                           {:status 200 :body "{\"data\":[{\"embedding\":[1.0]}]}"})]
+        (embeddings "He said: \"hi\"")
+        (is (= "He said: \"hi\"" (get @sent "input")))))))

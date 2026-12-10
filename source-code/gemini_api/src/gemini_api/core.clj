@@ -1,6 +1,7 @@
 (ns gemini-api.core
   (:require [clj-http.client :as client]
             [clojure.data.json :as json]
+            [clojure.string :as str]
             [clojure.tools.logging :as log]))
 
 ;;;; ── Configuration ──────────────────────────────────────────────────────────
@@ -8,35 +9,37 @@
 (def model "gemini-2.5-flash")   ; default model
 
 (def google-api-key (System/getenv "GOOGLE_API_KEY"))
-(when (nil? google-api-key)
-  (log/error "GOOGLE_API_KEY environment variable not set!"))
 
 (def base-url "https://generativelanguage.googleapis.com/v1beta/models")
 
 ;;;; ── Helpers ─────────────────────────────────────────────────────────────────
 
 (defn- api-url
-  "Build a full API endpoint URL."
+  "Build a full API endpoint URL. The API key is sent in a header (see
+   post-json), never in the URL, so it cannot leak into logs or exceptions."
   ([endpoint] (api-url model endpoint))
   ([model-id endpoint]
-   (str base-url "/" model-id ":" endpoint "?key=" google-api-key)))
+   (str base-url "/" model-id ":" endpoint)))
 
 (defn- post-json
-  "POST body (a Clojure map) to url; return parsed JSON response as a map."
+  "POST body (a Clojure map) to url; return parsed JSON response as a map.
+   Throws ExceptionInfo when the API key is missing or the API returns a
+   non-2xx status (ex-data contains :status and :body)."
   [url body]
-  (let [opts {:body            (json/write-str body)
-              :content-type    :json
-              :accept          :json
-              :socket-timeout     30000
-              :connection-timeout 10000}]
-    (try
-      (let [resp (client/post url opts)]
-        (json/read-str (:body resp) :key-fn keyword))
-      (catch Exception e
-        (log/error "Request error:" (.getMessage e))
-        (when-let [rb (-> e ex-data :body)]
-          (log/error "Response body:" rb))
-        nil))))
+  (when (empty? google-api-key)
+    (throw (ex-info "GOOGLE_API_KEY environment variable not set" {})))
+  (let [resp (client/post url {:body               (json/write-str body)
+                               :headers            {"x-goog-api-key" google-api-key}
+                               :content-type       :json
+                               :accept             :json
+                               :socket-timeout     60000
+                               :connection-timeout 10000
+                               :throw-exceptions   false})]
+    (if (client/success? resp)
+      (json/read-str (:body resp) :key-fn keyword)
+      (throw (ex-info (str "Gemini API error: HTTP " (:status resp))
+                      {:status (:status resp)
+                       :body   (:body resp)})))))
 
 (defn- extract-text
   "Pull the main generated text out of a parsed API response."
@@ -152,10 +155,9 @@
   [prompt tool-defs dispatch-fns
    & {:keys [model-id system]
       :or   {model-id model}}]
-  (let [fn-decls (mapv (fn [td] {:functionDeclaration td}) tool-defs)
-        body     (cond-> {:contents [{:role  "user"
+  (let [body     (cond-> {:contents [{:role  "user"
                                       :parts [{:text prompt}]}]
-                          :tools    [{:functionDeclarations (mapv :functionDeclaration fn-decls)}]}
+                          :tools    [{:functionDeclarations (vec tool-defs)}]}
                    system (assoc :systemInstruction {:parts [{:text system}]}))
         resp     (post-json (api-url model-id "generateContent") body)]
     (let [candidate (first (:candidates resp))
@@ -171,7 +173,7 @@
             (do (log/warn "No dispatch function for tool:" fname)
                 {:function-call fc :result nil})))
         ;; Regular text response
-        {:text (get-in (first parts) [:text])}))))
+        {:text (some :text parts)}))))
 
 ;; ── Example: single tool call ─────────────────────────────────────────────────
 ;;
@@ -201,15 +203,16 @@
 (defn chat-turn
   "Send USER-MSG in the context of SESSION (an atom returned by make-chat-session).
    Appends both the user message and the model reply to the session history.
-   Returns the model's reply text."
+   Returns the model's reply text. If the request fails or the model returns
+   no text, the session history is left unchanged."
   [session user-msg & {:keys [model-id] :or {model-id model}}]
   (let [user-turn {:role "user" :parts [{:text user-msg}]}
         history   (conj @session user-turn)
         body      {:contents history}
         resp      (post-json (api-url model-id "generateContent") body)
-        reply     (extract-text resp)
-        model-turn {:role "model" :parts [{:text (or reply "")}]}]
-    (swap! session conj user-turn model-turn)
+        reply     (extract-text resp)]
+    (when reply
+      (swap! session conj user-turn {:role "model" :parts [{:text reply}]}))
     reply))
 
 (defn chat-repl
@@ -220,7 +223,7 @@
     (loop []
       (print "You: ") (flush)
       (let [input (read-line)]
-        (when (and input (not= (clojure.string/trim input) "quit"))
+        (when (and input (not= (str/trim input) "quit"))
           (let [reply (chat-turn session input)]
             (println "Gemini:" reply))
           (recur))))))

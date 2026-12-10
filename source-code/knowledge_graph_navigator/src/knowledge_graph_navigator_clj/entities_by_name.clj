@@ -9,12 +9,9 @@
   (let [sparql-query
         (utils/sparql_template
           "entities_by_name.sparql"
-          {"<NAME>" name "<ENTITY_TYPE>" dbpedia-type})
-        results (sparql/sparql-endpoint sparql-query)]
-    ;(println "Generated SPARQL to get DBPedia entity URIs from a name:")
-    (println sparql-query)
-    ;(println "Results:") (pprint results)
-    results))
+          {"<NAME>"        (utils/escape-string-literal name)
+           "<ENTITY_TYPE>" (utils/check-iri dbpedia-type)})]
+    (sparql/sparql-endpoint sparql-query)))
 
 (defn -main
   "test/dev entities by name"

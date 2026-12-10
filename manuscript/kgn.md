@@ -207,32 +207,57 @@ This example is contained in several source files. We will start at the low-leve
       "select * { ?s ?p ?o } limit 10")))
 ~~~~~~~~
 
-The next source file **sparql_utils.clj** contains one function that loads a SPARQL template file and performs variable substitutions from a map:
+The next source file **sparql_utils.clj** contains a function that loads a SPARQL template file and performs variable substitutions from a map, and two functions that make substituted values safe.
+
+The SPARQL template files live in the **resources** directory, and **sparql_template** loads them from the classpath with **io/resource**, so the example runs from any working directory.
+
+Pasting raw text into a query is the SPARQL version of SQL injection. A name such as `Dwayne "The Rock" Johnson` contains double quotes that would end the string literal early and break the query, and a crafted name could add its own SPARQL clauses. The function **escape-string-literal** escapes backslashes, double quotes, and line breaks before a value goes inside a quoted string. The function **check-iri** accepts only well-formed IRIs in angle brackets and throws an exception for anything containing characters such as **>**, **{**, or whitespace that could break out of the IRI. The function **sparql_template** passes a function as the replacement argument to **str/replace**, so it inserts values literally; a string replacement would treat `$` and `\` in values as regex group references.
 
 {lang="clojure",linenos=on}
 ~~~~~~~~
-(ns knowledge-graph-navigator-clj.sparql-utils)
+(ns knowledge-graph-navigator-clj.sparql-utils
+  (:require [clojure.java.io :as io]
+            [clojure.string :as str]))
+
+(defn escape-string-literal
+  "Escape S for safe use inside a double-quoted SPARQL string literal, so a
+   value such as `Dwayne \"The Rock\" Johnson` cannot terminate the literal
+   and inject extra SPARQL."
+  [s]
+  (-> (str s)
+      (str/replace "\\" "\\\\")
+      (str/replace "\"" "\\\"")
+      (str/replace "\n" "\\n")
+      (str/replace "\r" "\\r")))
+
+(defn check-iri
+  "Return IRI (in <...> form) unchanged if it is a well-formed IRI reference,
+   else throw. Characters that are illegal in SPARQL IRIs (including > and
+   whitespace) could otherwise be used to break out of the IRI."
+  [iri]
+  (if (and (string? iri) (re-matches #"<[^<>\"{}|^`\\\s]*>" iri))
+    iri
+    (throw (ex-info "Invalid IRI for SPARQL query" {:iri iri}))))
 
 (defn sparql_template
-  "open SPARQL template file and perform
-   variable substitutions"
-  [template-fpath substitution-map]
-  (let [template-as-string (slurp template-fpath)]
-    (clojure.string/replace
+  "Load the SPARQL template TEMPLATE-NAME from the classpath (resources/) and
+   perform variable substitutions. Callers are responsible for escaping
+   substituted values (see escape-string-literal and check-iri)."
+  [template-name substitution-map]
+  (let [resource (or (io/resource template-name)
+                     (throw (ex-info "SPARQL template not found on classpath"
+                                     {:template template-name})))
+        template-as-string (slurp resource)]
+    (str/replace
       template-as-string
       (re-pattern
-        ; create a regex pattern of quoted replacements 
-        ; separated by |
-        ; this code is derived from a stackoverflow
-        ; example by user bmillare
-        (apply
-          str
-          (interpose
-            "|"
-            (map
-              (fn [x] (java.util.regex.Pattern/quote x))
-              (keys substitution-map)))))
-      substitution-map)))
+        ; create a regex pattern of quoted replacements separated by |:
+        ; code derived from a stackoverflow example by user bmillare
+        (str/join "|" (map #(java.util.regex.Pattern/quote %)
+                           (keys substitution-map))))
+      ;; a function replacement inserts values literally ($ and \ are not
+      ;; treated as regex group references)
+      (fn [match] (get substitution-map match)))))
 ~~~~~~~~
 
 The next source file **entities_by_name.clj** provides the functionality of finding DBPedia entity URIs for names of entities, for example "Steve Jobs." The heart of this functionality is one SPARQL query template that is used to look up URIs by name; in this example, the name is hard-wired to "Steve Jobs". The file **entities_by_name.sparql** contains:
@@ -257,43 +282,35 @@ The function **dbpedia-get-entities-by-name** takes two arguments **name** and *
 
 in the SPARQL query. The **FILTER** statement on line 6 is used to discard all string values that are not tagged to be English language ("en").
 
-This SPARQL query template file is used in lines in lines 9-11:
+The function **dbpedia-get-entities-by-name** fills in this template in lines 9-13, escaping the name and checking the entity type IRI:
  
 {lang="clojure",linenos=on}
 ~~~~~~~~
 (ns knowledge-graph-navigator-clj.entities-by-name
-  (:require [knowledge-graph-navigator-clj.sparql
-             :as sparql])
+  (:require [knowledge-graph-navigator-clj.sparql :as sparql])
+  (:require [knowledge-graph-navigator-clj.sparql-utils :as utils])
   (:require [clojure.pprint :as pp])
   (:require clojure.string))
 
 (defn dbpedia-get-entities-by-name [name dbpedia-type]
+  ;(println "** dbpedia-get-entities-by-name: name=" name "dbpedia-type=" dbpedia-type)
   (let [sparql-query
         (utils/sparql_template
           "entities_by_name.sparql"
-          {"<NAME>" name "<ENTITY_TYPE>" dbpedia-type})
-        results (sparql/sparql-endpoint sparql-query)]
-    results))
+          {"<NAME>"        (utils/escape-string-literal name)
+           "<ENTITY_TYPE>" (utils/check-iri dbpedia-type)})]
+    (sparql/sparql-endpoint sparql-query)))
 
 (defn -main
   "test/dev entities by name"
   [& _]
-  (println
-    (dbpedia-get-entities-by-name
-      "Steve Jobs"
-      "<http://dbpedia.org/ontology/Person>"))
-  (println
-    (dbpedia-get-entities-by-name
-      "Microsoft"
-      "<http://dbpedia.org/ontology/Organization>"))
-  (pp/pprint
-    (dbpedia-get-entities-by-name
-      "California"
-      "<http://dbpedia.org/ontology/Place>"))
-  )
+  (println (dbpedia-get-entities-by-name "Steve Jobs" "<http://dbpedia.org/ontology/Person>"))
+  (println (dbpedia-get-entities-by-name "Microsoft" "<http://dbpedia.org/ontology/Organization>"))
+  (pp/pprint (dbpedia-get-entities-by-name "California" "<http://dbpedia.org/ontology/Place>"))
+  (shutdown-agents))
 ~~~~~~~~
 
-The main function in lines 23-38 was useful for debugging the SPARQL query and code and I left it in the example so you can run and test this file in isolation.
+The main function in lines 16-22 was useful for debugging the SPARQL query and code and I left it in the example so you can run and test this file in isolation.
 
 The last utility function we need is defined in the source file **relationships.clj** that uses another SPARQL query template file. This SPARQL template file **relationships.sparql** contains:
 
@@ -309,72 +326,53 @@ SELECT DISTINCT ?p {
 
 There are three things to note here. The DISTINCT keyword removes duplicate results, In SPARQL queries URIs are enclosed in **<** **>** angle brackets but the brackets are not included in SPARQL query results so the example code adds them. Also, we are looking for all properties that link the two subject/object entity URIs except we don't want any property URIs that provide human readable results ("follow your nose" to dereference URIs to a human readable format); these property names contain the string "wikiPage" so we filter them out of the results.
 
-The **map** call on lines 13-16 is used to discard the first SPARQL query result that is a list of variable bindings from the SPARQL query.
+The function **dbpedia-get-relationships** checks both IRIs before substituting them. The first element of the SPARQL query results is the list of variable names, so line 19 uses **rest** to discard it and then takes the single **?p** value from each remaining row and adds angle brackets.
 
 {lang="clojure",linenos=on}
 ~~~~~~~~
 (ns knowledge-graph-navigator-clj.relationships
-  (:require [knowledge-graph-navigator-clj.sparql
-             :as sparql])
+  (:require [knowledge-graph-navigator-clj.sparql :as sparql]) ;; for non-cached
+  (:require [knowledge-graph-navigator-clj.sparql-utils :as utils])
   (:require [clojure.pprint :as pp])
   (:require clojure.string))
 
-(defn dbpedia-get-relationships [s-uri o-uri]
+(defn- bracket [uri] (str "<" uri ">"))
+
+(defn dbpedia-get-relationships
+  "Return the properties (as <...> IRIs) that link subject S-URI to object
+   O-URI. Both arguments are IRIs in <...> form."
+  [s-uri o-uri]
   (let [query
         (utils/sparql_template
           "relationships.sparql"
-          {"<URI1>" s-uri "<URI2>" o-uri})
+          {"<URI1>" (utils/check-iri s-uri) "<URI2>" (utils/check-iri o-uri)})
         results (sparql/sparql-endpoint query)]
-    (map
-      (fn [u] (clojure.string/join "" ["<" u ">"]))
-        ;;discard SPARQL variable name p (?p):
-        (second results)))) 
+    ;; results = (header-row row1 row2 ...); each row holds one ?p value
+    (map (comp bracket first) (rest results))))
 
 (defn entity-results->relationship-links
+  "Given URIS-NO-BRACKETS (entity URIs without <>), return the distinct
+   [subject property object] triples linking any two of them, querying each
+   ordered pair of entities exactly once."
   [uris-no-brackets]
-  (let [uris (map
-               (fn [u]
-                 (clojure.string/join "" ["<" u ">"]))
-               uris-no-brackets)
-        relationship-statements (atom [])]
-    (doseq [e1 uris]
-      (doseq [e2 uris]
-        (if (not (= e1 e2))
-          (let [l1 (dbpedia-get-relationships e1 e2)
-                l2 (dbpedia-get-relationships e2 e1)]
-            (doseq [x l1]
-              (let [a-tuple [e1 x e2]]
-                (if (not
-                      (. @relationship-statements
-                        contains a-tuple))
-                  (reset! relationship-statements
-                    (cons a-tuple
-                          @relationship-statements))
-                  nil))
-            (doseq [x l2]
-              (let [a-tuple [e2 x e1]]
-                (if (not
-                      (. @relationship-statements
-                        contains a-tuple))
-                  (reset! relationship-statements
-                    (cons a-tuple
-                          @relationship-statements))
-                  nil)))))
-          nil)))
-    @relationship-statements))
+  (let [uris (distinct (map bracket uris-no-brackets))]
+    (vec
+     (distinct
+      (for [e1 uris
+            e2 uris
+            :when (not= e1 e2)
+            p (dbpedia-get-relationships e1 e2)]
+        [e1 p e2])))))
 
 (defn -main
   "dev/test entity relationships code"
   [& _]
-  (println
-    "Testing entity-results->relationship-links")
-  (pp/pprint
-    (entity-results->relationship-links
-      ["http://dbpedia.org/resource/Bill_Gates"
-       "http://dbpedia.org/resource/Microsoft"])))
+  (println "Testing entity-results->relationship-links")
+  (pp/pprint (entity-results->relationship-links ["http://dbpedia.org/resource/Bill_Gates" "http://dbpedia.org/resource/Microsoft"]))
+  (shutdown-agents))
 ~~~~~~~~
 
-The function **entity-results->relationship-links** (lines 18-49) takes a list of entity URIs (without the angle brackets) and if there are **N** input URIs it then generates SPARQL queries for all **O(N^2)** combinations of choosing two entities at a time.
+The function **entity-results->relationship-links** (lines 21-33) takes a list of entity URIs (without the angle brackets). If there are **N** input URIs, it runs one SPARQL query for each of the **N(N-1)** ordered pairs of different entities, so it finds relationships in both directions while querying each pair once. The **for** comprehension builds a **[subject property object]** triple for each relationship and **distinct** removes duplicates.
  
 The last source file **kgn.clj** contains the main function for this application. We use the Clojure library **clojure.math.combinatorics** to calculate all combinations of entity URIs, taken two at a time. In lines 11-17 we map entity type symbols to the DBPedia entity type URI for the symbol.
 

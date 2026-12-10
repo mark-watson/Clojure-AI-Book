@@ -1,5 +1,6 @@
 {:paths ["src" "test"]
  :deps {org.clojure/clojure {:mvn/version "1.12.6"}
+        agentscope/common {:local/root "../AgentScope_common"}
         io.agentscope/agentscope {:mvn/version "1.0.9"}
         com.google.genai/google-genai {:mvn/version "1.45.0"}
         org.slf4j/slf4j-simple {:mvn/version "2.0.18"}}

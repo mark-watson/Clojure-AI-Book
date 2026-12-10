@@ -1,4 +1,4 @@
-{:paths ["src" "src-java" "test"]
+{:paths ["src" "src-java" "resources" "test"]
  :deps {org.clojure/clojure {:mvn/version "1.12.6"}
         clj-http/clj-http {:mvn/version "3.12.3"}
         org.clojure/data.csv {:mvn/version "1.1.0"}
@@ -9,4 +9,6 @@
         org.apache.derby/derbyclient {:mvn/version "10.15.2.0"}
         org.apache.jena/apache-jena-libs {:mvn/version "4.4.0" :extension "pom"}}
  :aliases
- {:run {:main-opts ["-m" "knowledge-graph-navigator-clj.kgn"]}}}
+ {:run {:main-opts ["-m" "knowledge-graph-navigator-clj.kgn"]}
+  ;; compiled src-java classes (see `make test-kgn-unit` in ../Makefile)
+  :java-classes {:extra-paths ["target/classes"]}}}

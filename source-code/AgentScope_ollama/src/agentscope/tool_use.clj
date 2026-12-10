@@ -4,159 +4,21 @@
      - list_dir    – list files in a directory
      - read_file   – read a file's contents (with optional line limit)
      - recursive-file-search – recursively search for files matching a string
-     - math-eval   – evaluate arithmetic expressions (+, *, /, integers)
+     - math-eval   – evaluate arithmetic expressions (+ - * / and parentheses)
 
-   Tools are defined entirely in Clojure by implementing the AgentTool
-   interface with reify.  No companion Java class is needed.
-
-   AgentTool requires four methods:
-     getName        – the function name the LLM will call
-     getDescription – natural-language description for the LLM
-     getParameters  – JSON-schema map describing the input parameters
-     callAsync      – executes the tool, returns Mono<ToolResultBlock>
+   The tools themselves live in the shared namespace agentscope.tools
+   (../AgentScope_common/src/agentscope/tools.clj) so that the Gemini and
+   Ollama editions of this example use identical tool code.
 
    Ensure Ollama is running locally on http://localhost:11434 before running:
      lein run -m agentscope.tool-use"
+  (:require [agentscope.tools :refer [weather-tool list-dir-tool read-file-tool
+                                      recursive-file-search-tool math-eval-tool]])
   (:import [io.agentscope.core ReActAgent]
-           [io.agentscope.core.message Msg ToolResultBlock]
+           [io.agentscope.core.message Msg]
            [io.agentscope.core.model OllamaChatModel]
-           [io.agentscope.core.tool AgentTool Toolkit]
-           [reactor.core.publisher Mono]
-           [java.io File])
+           [io.agentscope.core.tool Toolkit])
   (:gen-class))
-
-(defn weather-tool
-  "Returns an AgentTool implementation for a stub weather lookup."
-  []
-  (reify AgentTool
-    (getName [_] "getWeather")
-    (getDescription [_] "Get the current weather for a specified city")
-    (getParameters [_]
-      {"type"       "object"
-       "properties" {"city" {"type"        "string"
-                             "description" "The name of the city"}}
-       "required"   ["city"]})
-    (callAsync [_ param]
-      (let [city (get (.getInput param) "city")]
-        (Mono/just (ToolResultBlock/text (str city " weather: Sunny, 25°C")))))))
-
-(defn list-dir-tool
-  "Returns an AgentTool that lists entries in a directory."
-  []
-  (reify AgentTool
-    (getName [_] "list_dir")
-    (getDescription [_] "List files and subdirectories at the given path. Defaults to the current working directory when no path is supplied.")
-    (getParameters [_]
-      {"type"       "object"
-       "properties" {"path" {"type"        "string"
-                             "description" "Directory path to list (defaults to current directory)"}}
-       "required"   []})
-    (callAsync [_ param]
-      (let [path  (or (get (.getInput param) "path") ".")
-            dir   (File. path)
-            names (if (.isDirectory dir)
-                    (->> (.listFiles dir)
-                         (sort-by #(.getName %))
-                         (map #(if (.isDirectory %) (str (.getName %) "/") (.getName %)))
-                         (clojure.string/join "\n"))
-                    (str "Error: not a directory: " path))]
-        (Mono/just (ToolResultBlock/text names))))))
-
-(defn read-file-tool
-  "Returns an AgentTool that reads a file, optionally limiting output to N lines."
-  []
-  (reify AgentTool
-    (getName [_] "read_file")
-    (getDescription [_] "Read the contents of a file. Optionally restrict output to the first max_lines lines.")
-    (getParameters [_]
-      {"type"       "object"
-       "properties" {"path"      {"type"        "string"
-                                  "description" "Path to the file to read"}
-                     "max_lines" {"type"        "integer"
-                                  "description" "Maximum number of lines to return (optional, returns all lines when omitted)"}}
-       "required"   ["path"]})
-    (callAsync [_ param]
-      (let [input     (.getInput param)
-            path      (get input "path")
-            max-lines (get input "max_lines")
-            content   (try
-                        (let [lines (clojure.string/split-lines (slurp path))]
-                          (clojure.string/join "\n" (if max-lines (take max-lines lines) lines)))
-                        (catch Exception e
-                          (str "Error reading file: " (.getMessage e))))]
-        (Mono/just (ToolResultBlock/text content))))))
-
-(defn recursive-file-search-tool
-  "Returns an AgentTool that recursively searches for files matching a search string."
-  []
-  (reify AgentTool
-    (getName [_] "recursive-file-search")
-    (getDescription [_] "Recursively search for files whose names contain the search string. Start search from the current working directory by default, or from an optional start_path.")
-    (getParameters [_]
-      {"type"       "object"
-       "properties" {"search_string" {"type"        "string"
-                                       "description" "String to search for in file names"}
-                     "start_path"    {"type"        "string"
-                                       "description" "Directory path to start the search from (defaults to current directory)"}}
-       "required"   ["search_string"]})
-    (callAsync [_ param]
-      (let [input      (.getInput param)
-            search-str (get input "search_string")
-            start-path (or (get input "start_path") ".")
-            matches    (fn matches [dir]
-                         (when (.isDirectory dir)
-                           (->> (.listFiles dir)
-                                (mapcat (fn [f]
-                                          (if (.isDirectory f)
-                                            (matches f)
-                                            (when (.contains (.getName f) search-str)
-                                              [(.getPath f)])))))))]
-        (try
-          (let [result (matches (File. start-path))]
-            (Mono/just (ToolResultBlock/text (if (empty? result)
-                                               (str "No files matching '" search-str "' found.")
-                                               (clojure.string/join "\n" result)))))
-          (catch Exception e
-            (Mono/just (ToolResultBlock/text (str "Error searching: " (.getMessage e))))))))))
-
-(defn math-eval-tool
-  "Returns an AgentTool that evaluates a simple arithmetic expression."
-  []
-  (reify AgentTool
-    (getName [_] "math-eval")
-    (getDescription [_] "Evaluate a simple arithmetic expression consisting of integers and operators +, *, /. Example: \"2 + 3 * 4\"")
-    (getParameters [_]
-      {"type"       "object"
-       "properties" {"expression" {"type"        "string"
-                                    "description" "Arithmetic expression with integers and operators +, *, /"}}
-       "required"   ["expression"]})
-    (callAsync [_ param]
-      (let [expr (get (.getInput param) "expression")
-            result (try
-                     (let [;; Tokenize: extract numbers and operators
-                           tokens (re-seq #"\d+|[+*/]" expr)
-                           ;; Validate: ensure only valid tokens
-                           valid? (every? #(or (re-matches #"\d+" %) (re-matches #"[+*/]" %)) tokens)]
-                       (if-not valid?
-                         (str "Error: invalid expression '" expr "'")
-                         (let [;; Parse and evaluate left-to-right (same precedence as clojure core math)
-                               eval-expr (fn eval-expr [tokens]
-                                           (loop [tok tokens
-                                                  result (Long/parseLong (first tokens))
-                                                  remaining (rest tokens)]
-                                             (if (empty? remaining)
-                                               result
-                                               (let [op (first remaining)
-                                                     next-val (Long/parseLong (second remaining))
-                                                     new-result (case op
-                                                                   "+" (+ result next-val)
-                                                                   "*" (* result next-val)
-                                                                   "/" (quot result next-val))]
-                                                 (recur (drop 2 remaining) new-result (drop 2 remaining))))))]
-                           (str (eval-expr tokens)))))
-                     (catch Exception e
-                       (str "Error evaluating expression: " (.getMessage e))))]
-        (Mono/just (ToolResultBlock/text result))))))
 
 (defn -main [& _args]
   ;; Build the Ollama chat model
@@ -222,4 +84,4 @@
       (println)
       (println "=== Math Eval Query ===")
       (println (.getTextContent math-response))
-      (shutdown-agents))))
+      (shutdown-agents)))

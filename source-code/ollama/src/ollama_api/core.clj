@@ -1,7 +1,9 @@
 (ns ollama-api.core
   (:require [clj-http.client :as client]
             [clojure.data.json :as json]
-            [clojure.spec.alpha :as s]))
+            [clojure.java.io :as io]
+            [clojure.spec.alpha :as s]
+            [clojure.string :as str]))
 
 ;; Dynamic vars for configuration
 (def ^:dynamic *base-url* "http://localhost:11434")
@@ -12,7 +14,7 @@
                    (and (string? %) (#{"user" "assistant" "system"} %))))
 (s/def ::content string?)
 (s/def ::message (s/keys :req-un [::role ::content]))
-(s/def ::messages (s/coll-of ::message :gen-gen-validator true))
+(s/def ::messages (s/coll-of ::message))
 (s/def ::model string?)
 (s/def ::prompt string?)
 (s/def ::stream boolean?)
@@ -48,19 +50,47 @@
                       {:status (:status response)
                        :body (:body response)})))))
 
-(defn- ollama-helper-stream [endpoint body on-chunk]
-  "Helper for streaming responses from Ollama API."
+(defn- body-reader
+  "Return a BufferedReader over an HTTP response body, which is an
+   InputStream when requested with :as :stream (or a String in tests)."
+  ^java.io.BufferedReader [body]
+  (if (string? body)
+    (java.io.BufferedReader. (java.io.StringReader. body))
+    (io/reader body)))
+
+(defn- ollama-helper-stream
+  "Helper for streaming responses from the Ollama API.
+   Ollama streams newline-delimited JSON objects. Each object is parsed as it
+   arrives, CHUNK-TEXT extracts its text fragment, and ON-CHUNK is called with
+   that fragment. Stops at the object with \"done\": true.
+   Returns the full concatenated response text."
+  [endpoint body chunk-text on-chunk]
   (let [response (client/post
                   (str *base-url* endpoint)
-                  {:accept :json
-                   :headers {"Content-Type" "application/json"}
+                  {:headers {"Content-Type" "application/json"}
                    :body (json/write-str body)
+                   :as :stream
                    :throw-exceptions false})]
-    (if (client/success? response)
-      (on-chunk response)
+    (if-not (client/success? response)
       (throw (ex-info "Ollama API error"
                       {:status (:status response)
-                       :body (:body response)})))))
+                       :body (let [b (:body response)]
+                               (if (string? b) b (some-> b slurp)))}))
+      (with-open [rdr (body-reader (:body response))]
+        (let [sb (StringBuilder.)]
+          (loop []
+            (when-let [line (.readLine rdr)]
+              (if (str/blank? line)
+                (recur)
+                (let [chunk (json/read-str line :key-fn keyword)]
+                  (when-let [err (:error chunk)]
+                    (throw (ex-info "Ollama API error" {:error err})))
+                  (when-let [text (not-empty (chunk-text chunk))]
+                    (.append sb ^String text)
+                    (on-chunk text))
+                  (when-not (:done chunk)
+                    (recur))))))
+          (str sb))))))
 
 (defn completions
   "Use the Ollama API for text completions.
@@ -90,8 +120,8 @@
 
 (defn completions-stream
   "Use the Ollama API for streaming text completions.
-   Calls on-chunk function with each chunk of response.
-   Options can include :model, etc."
+   Calls (on-chunk text-fragment) as each piece of the response arrives and
+   returns the full response text. Options can include :model, etc."
   ([prompt-text on-chunk]
    (completions-stream prompt-text {} on-chunk))
   ([prompt-text opts on-chunk]
@@ -101,7 +131,7 @@
                         :prompt prompt-text
                         :stream true}
                        opts)]
-       (ollama-helper-stream "/api/generate" body on-chunk))
+       (ollama-helper-stream "/api/generate" body :response on-chunk))
      (catch clojure.lang.ExceptionInfo e
        (throw e))
      (catch Exception e
@@ -139,7 +169,8 @@
 
 (defn chat-stream
   "Use the Ollama API for streaming chat responses.
-   Calls on-chunk function with each chunk of response.
+   Calls (on-chunk text-fragment) as each piece of the response arrives and
+   returns the full response text.
    Messages should be a collection of maps like {:role \"user\" :content \"Hello\"}.
    Options can include :model, etc."
   ([messages on-chunk]
@@ -151,7 +182,7 @@
                         :messages messages
                         :stream true}
                        opts)]
-       (ollama-helper-stream "/api/chat" body on-chunk))
+       (ollama-helper-stream "/api/chat" body #(get-in % [:message :content]) on-chunk))
      (catch clojure.lang.ExceptionInfo e
        (throw e))
      (catch Exception e
@@ -179,11 +210,13 @@
       (alter-var-root #'*base-url* (constantly url)))))
 
 ;; Convenience function to set model
-(defn set-model! [model-name]
+(defn set-model!
   "Set the default model to use for API calls"
+  [model-name]
   (alter-var-root #'*default-model* (constantly model-name)))
 
 ;; Convenience function to set base URL
-(defn set-base-url! [url]
+(defn set-base-url!
   "Set the base URL for the Ollama API"
+  [url]
   (alter-var-root #'*base-url* (constantly url)))

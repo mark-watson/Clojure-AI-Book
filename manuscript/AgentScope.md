@@ -9,12 +9,12 @@ We develop two parallel implementations of simple text generation and tool use e
 - Using the local model `nemotron-3-nano:4b` running with a local Ollama server. Source code: **Clojure-AI-Book/source-code/AgentScope_ollama**.
 - Using the Google Gemini model `gemini-2.5-flash`. Source code: **Clojure-AI-Book/source-code/AgentScope_gemini**.
 
-These implementations are similar and could have been generalized into a single code base. To reduce the lines of code listings here, we will first look at the Gemini implementation of a simple text generation example and look at the local Ollama implementation of a multiple tool use example. You can read through the Gemini tool use and the Ollama simple generative text examples in the GitHub repository.
+The two implementations differ only in how they build the chat model, so both load their tools from a shared namespace in **Clojure-AI-Book/source-code/AgentScope_common**. To keep the listings short, we first look at the Gemini implementation of a simple text generation example and then at the local Ollama implementation of a multiple tool use example. You can read the Gemini tool use and the Ollama simple text generation examples in the GitHub repository.
 
-In case this is confusing, here are the parallel files:
+Here are the parallel files and the shared tools file:
 
 ```
-source-code $ tree AgentScope_gemini/src AgentScope_ollama/src
+source-code $ tree AgentScope_gemini/src AgentScope_ollama/src AgentScope_common/src
 AgentScope_gemini/src
 └── agentscope
     ├── main.clj
@@ -23,8 +23,11 @@ AgentScope_ollama/src
 └── agentscope
     ├── main.clj
     └── tool_use.clj
+AgentScope_common/src
+└── agentscope
+    └── tools.clj
 
-4 directories, 4 files
+6 directories, 5 files
 ```
 
 ## Overview of AgentScope
@@ -155,13 +158,17 @@ The project dependencies are simpler than the Gemini version since we do not nee
 | `io.agentscope/agentscope` | 1.0.9 | AgentScope core (agents, messaging, tools) |
 | `org.slf4j/slf4j-simple` | 2.0.18 | Logging |
 
+Both projects also load the shared tools. The **deps.edn** file declares `agentscope/common {:local/root "../AgentScope_common"}` and **project.clj** adds `"../AgentScope_common/src"` to `:source-paths`.
+
 We define five tools, each implemented as a Clojure function that returns a `reify` of the `AgentTool` interface:
 
 1. **getWeather**: a stub that returns "Sunny, 25°C" for any city. In a real application you would call a weather API.
 2. **list_dir**: lists files and subdirectories at a given path using `java.io.File`.
 3. **read_file**: reads the contents of a file, with an optional `max_lines` parameter to limit output.
-4. **recursive-file-search**: recursively searches for files whose names contain a search string.
-5. **math-eval**: evaluates simple arithmetic expressions (integers with `+`, `*`, `/`) using a safe left-to-right evaluator.
+4. **recursive-file-search**: recursively searches for files whose names contain a search string. It returns at most 200 results, descends at most 12 levels, and skips symbolic links to directories.
+5. **math-eval**: evaluates arithmetic expressions with `+`, `-`, `*`, `/`, parentheses, integers, and decimals. A small recursive-descent parser applies standard operator precedence, so `2 + 3 * 4` returns 14. The tool never calls `eval`, so the LLM cannot run arbitrary code through it.
+
+The three file tools run in a sandbox. The function `resolve-in-sandbox` converts each requested path to a canonical path, which removes `..` segments and resolves symbolic links, and rejects any path outside the directory the program started in. Without this check, a model could read files such as `~/.ssh/id_rsa`, either by mistake or because a prompt injected into a file it read told it to. Any agent that gives an LLM file system access needs a guard like this.
 
 Each tool follows the same pattern: implement `getName`, `getDescription`, `getParameters` (a JSON-schema object), and `callAsync` (which receives the parameters and returns a `Mono<ToolResultBlock>`). The `callAsync` method extracts the input parameters from the `param` object via `.getInput`, performs its logic in pure Clojure, and wraps the result string with `ToolResultBlock/text` inside `Mono/just`.
 
@@ -172,35 +179,61 @@ All five tools are registered into a `Toolkit`, which is then attached to the `R
 
 The `-main` function runs four example queries in sequence: a weather query for two cities, a request to list and read markdown files, a recursive file search, and a math evaluation.
 
-Here is a listing of **Clojure-AI-Book/source-code/AgentScope_ollama/src/agentscope/tool_use.clj**:
+Here is a listing of the shared tools in **Clojure-AI-Book/source-code/AgentScope_common/src/agentscope/tools.clj**:
 
 ```clojure
-(ns agentscope.tool-use
-  "Demonstrates AgentScope tool use with five tools:
-     - getWeather  – stub weather lookup
-     - list_dir    – list files in a directory
-     - read_file   – read a file's contents (with optional line limit)
+(ns agentscope.tools
+  "AgentTool implementations shared by the AgentScope_gemini and
+   AgentScope_ollama examples:
+     - getWeather            – stub weather lookup
+     - list_dir              – list files in a directory
+     - read_file             – read a file's contents (with optional line limit)
      - recursive-file-search – recursively search for files matching a string
-     - math-eval   – evaluate arithmetic expressions (+, *, /, integers)
+     - math-eval             – evaluate arithmetic expressions
 
    Tools are defined entirely in Clojure by implementing the AgentTool
-   interface with reify.  No companion Java class is needed.
-
-   AgentTool requires four methods:
+   interface with reify.  AgentTool requires four methods:
      getName        – the function name the LLM will call
      getDescription – natural-language description for the LLM
      getParameters  – JSON-schema map describing the input parameters
      callAsync      – executes the tool, returns Mono<ToolResultBlock>
 
-   Ensure Ollama is running locally on http://localhost:11434 before running:
-     lein run -m agentscope.tool-use"
-  (:import [io.agentscope.core ReActAgent]
-           [io.agentscope.core.message Msg ToolResultBlock]
-           [io.agentscope.core.model OllamaChatModel]
-           [io.agentscope.core.tool AgentTool Toolkit]
+   The file tools are sandboxed: an LLM may only touch paths inside the
+   directory the program was started from."
+  (:require [clojure.string :as str])
+  (:import [io.agentscope.core.message ToolResultBlock]
+           [io.agentscope.core.tool AgentTool]
            [reactor.core.publisher Mono]
-           [java.io File])
-  (:gen-class))
+           [java.io File]))
+
+(defn- text-result [s]
+  (Mono/just (ToolResultBlock/text s)))
+
+;;; ── Sandbox helpers ────────────────────────────────────────────────────────
+
+(def ^:private sandbox-root
+  (delay (.getCanonicalFile (File. (System/getProperty "user.dir")))))
+
+(defn resolve-in-sandbox
+  "Resolve PATH (relative paths are relative to the sandbox root) and return
+   the canonical File when it lies inside the sandbox root, else nil.
+   Canonicalization collapses `..` and symlinks, so `../../etc/passwd` and
+   symlinks pointing outside the root are both rejected."
+  ([path] (resolve-in-sandbox @sandbox-root path))
+  ([^File root path]
+   (let [f        (File. (str path))
+         f        (if (.isAbsolute f) f (File. root (str path)))
+         canon    (.getCanonicalFile f)
+         root-str (.getPath root)
+         c-str    (.getPath canon)]
+     (when (or (= c-str root-str)
+               (str/starts-with? c-str (str root-str File/separator)))
+       canon))))
+
+(defn- outside-sandbox-msg [path]
+  (str "Error: access denied – '" path "' is outside the project directory."))
+
+;;; ── Tools ──────────────────────────────────────────────────────────────────
 
 (defn weather-tool
   "Returns an AgentTool implementation for a stub weather lookup."
@@ -215,37 +248,38 @@ Here is a listing of **Clojure-AI-Book/source-code/AgentScope_ollama/src/agentsc
        "required"   ["city"]})
     (callAsync [_ param]
       (let [city (get (.getInput param) "city")]
-        (Mono/just (ToolResultBlock/text (str city " weather: Sunny, 25°C")))))))
+        (text-result (str city " weather: Sunny, 25°C"))))))
 
 (defn list-dir-tool
   "Returns an AgentTool that lists entries in a directory."
   []
   (reify AgentTool
     (getName [_] "list_dir")
-    (getDescription [_] "List files and subdirectories at the given path. Defaults to the current working directory when no path is supplied.")
+    (getDescription [_] "List files and subdirectories at the given path. Defaults to the current working directory when no path is supplied. Only paths inside the project directory are allowed.")
     (getParameters [_]
       {"type"       "object"
        "properties" {"path" {"type"        "string"
                              "description" "Directory path to list (defaults to current directory)"}}
        "required"   []})
     (callAsync [_ param]
-      (let [path  (or (get (.getInput param) "path") ".")
-            dir   (File. path)
-            names (if (.isDirectory dir)
-                    (->> (.listFiles dir)
-                         (sort-by #(.getName %))
-                         (map #(if (.isDirectory %) (str (.getName %) "/") (.getName %)))
-                         (clojure.string/join "
-"))
-                    (str "Error: not a directory: " path))]
-        (Mono/just (ToolResultBlock/text names))))))
+      (let [path (or (get (.getInput param) "path") ".")
+            dir  (resolve-in-sandbox path)]
+        (text-result
+         (cond
+           (nil? dir)              (outside-sandbox-msg path)
+           (not (.isDirectory dir)) (str "Error: not a directory: " path)
+           :else
+           (->> (.listFiles dir)
+                (sort-by #(.getName ^File %))
+                (map #(if (.isDirectory ^File %) (str (.getName ^File %) "/") (.getName ^File %)))
+                (str/join "\n"))))))))
 
 (defn read-file-tool
   "Returns an AgentTool that reads a file, optionally limiting output to N lines."
   []
   (reify AgentTool
     (getName [_] "read_file")
-    (getDescription [_] "Read the contents of a file. Optionally restrict output to the first max_lines lines.")
+    (getDescription [_] "Read the contents of a file inside the project directory. Optionally restrict output to the first max_lines lines.")
     (getParameters [_]
       {"type"       "object"
        "properties" {"path"      {"type"        "string"
@@ -257,20 +291,46 @@ Here is a listing of **Clojure-AI-Book/source-code/AgentScope_ollama/src/agentsc
       (let [input     (.getInput param)
             path      (get input "path")
             max-lines (get input "max_lines")
-            content   (try
-                        (let [lines (clojure.string/split-lines (slurp path))]
-                          (clojure.string/join "
-" (if max-lines (take max-lines lines) lines)))
-                        (catch Exception e
-                          (str "Error reading file: " (.getMessage e))))]
-        (Mono/just (ToolResultBlock/text content))))))
+            f         (when path (resolve-in-sandbox path))]
+        (text-result
+         (cond
+           (nil? path) "Error: missing required parameter 'path'."
+           (nil? f)    (outside-sandbox-msg path)
+           :else
+           (try
+             (let [lines (str/split-lines (slurp f))]
+               (str/join "\n" (if max-lines (take max-lines lines) lines)))
+             (catch Exception e
+               (str "Error reading file: " (.getMessage e))))))))))
+
+(def ^:private max-search-results 200)
+(def ^:private max-search-depth 12)
+
+(defn find-files
+  "Return up to max-search-results paths of files under ROOT-DIR whose names
+   contain SEARCH-STR, descending at most max-search-depth levels and never
+   following symlinked directories."
+  [^File root-dir search-str]
+  (letfn [(walk [^File dir depth]
+            (when (and (<= depth max-search-depth)
+                       (.isDirectory dir)
+                       (not (java.nio.file.Files/isSymbolicLink (.toPath dir))))
+              (lazy-seq
+               (mapcat (fn [^File f]
+                         (if (.isDirectory f)
+                           (walk f (inc depth))
+                           (when (str/includes? (.getName f) search-str)
+                             [(.getPath f)])))
+                       (sort-by #(.getName ^File %) (.listFiles dir))))))]
+    (take max-search-results (walk root-dir 0))))
 
 (defn recursive-file-search-tool
   "Returns an AgentTool that recursively searches for files matching a search string."
   []
   (reify AgentTool
     (getName [_] "recursive-file-search")
-    (getDescription [_] "Recursively search for files whose names contain the search string. Start search from the current working directory by default, or from an optional start_path.")
+    (getDescription [_] (str "Recursively search for files whose names contain the search string. Start search from the current working directory by default, or from an optional start_path inside the project directory. Returns at most "
+                             max-search-results " results."))
     (getParameters [_]
       {"type"       "object"
        "properties" {"search_string" {"type"        "string"
@@ -280,63 +340,133 @@ Here is a listing of **Clojure-AI-Book/source-code/AgentScope_ollama/src/agentsc
        "required"   ["search_string"]})
     (callAsync [_ param]
       (let [input      (.getInput param)
-            search-str (get input "search_string")
+            search-str (or (get input "search_string") "")
             start-path (or (get input "start_path") ".")
-            matches    (fn matches [dir]
-                         (when (.isDirectory dir)
-                           (->> (.listFiles dir)
-                                (mapcat (fn [f]
-                                          (if (.isDirectory f)
-                                            (matches f)
-                                            (when (.contains (.getName f) search-str)
-                                              [(.getPath f)])))))))]
-        (try
-          (let [result (matches (File. start-path))]
-            (Mono/just (ToolResultBlock/text (if (empty? result)
-                                               (str "No files matching '" search-str "' found.")
-                                               (clojure.string/join "
-" result)))))
-          (catch Exception e
-            (Mono/just (ToolResultBlock/text (str "Error searching: " (.getMessage e))))))))))
+            start-dir  (resolve-in-sandbox start-path)]
+        (text-result
+         (if (nil? start-dir)
+           (outside-sandbox-msg start-path)
+           (try
+             (let [result (find-files start-dir search-str)]
+               (if (empty? result)
+                 (str "No files matching '" search-str "' found.")
+                 (str/join "\n" result)))
+             (catch Exception e
+               (str "Error searching: " (.getMessage e))))))))))
+
+;;; ── Arithmetic ─────────────────────────────────────────────────────────────
+;;
+;; A small recursive-descent parser with standard operator precedence:
+;;   expr   := term   (('+' | '-') term)*
+;;   term   := factor (('*' | '/') factor)*
+;;   factor := '-' factor | '(' expr ')' | number
+
+(defn- tokenize [s]
+  (let [tokens (re-seq #"\d+(?:\.\d+)?|[-+*/()]|\S" s)]
+    (when-let [bad (first (remove #(re-matches #"\d+(?:\.\d+)?|[-+*/()]" %) tokens))]
+      (throw (ex-info (str "unexpected character '" bad "'") {:token bad})))
+    (when (empty? tokens)
+      (throw (ex-info "empty expression" {})))
+    (vec tokens)))
+
+(defn- parse-number [tok]
+  (if (str/includes? tok ".") (Double/parseDouble tok) (Long/parseLong tok)))
+
+(declare ^:private parse-expr)
+
+(defn- parse-factor [tokens i]
+  (let [tok (get tokens i)]
+    (cond
+      (nil? tok) (throw (ex-info "unexpected end of expression" {}))
+      (= tok "-") (let [[v j] (parse-factor tokens (inc i))] [(- v) j])
+      (= tok "(") (let [[v j] (parse-expr tokens (inc i))]
+                    (if (= (get tokens j) ")")
+                      [v (inc j)]
+                      (throw (ex-info "missing ')'" {}))))
+      (re-matches #"\d+(?:\.\d+)?" tok) [(parse-number tok) (inc i)]
+      :else (throw (ex-info (str "unexpected token '" tok "'") {:token tok})))))
+
+(defn- parse-binary [sub-parser ops]
+  (fn [tokens i]
+    (loop [[acc j] (sub-parser tokens i)]
+      (if-let [op (ops (get tokens j))]
+        (let [[rhs k] (sub-parser tokens (inc j))]
+          (recur [(op acc rhs) k]))
+        [acc j]))))
+
+(def ^:private parse-term (parse-binary parse-factor {"*" *, "/" /}))
+(def ^:private parse-expr* (parse-binary parse-term {"+" +, "-" -}))
+(defn- parse-expr [tokens i] (parse-expr* tokens i))
+
+(defn- format-number [n]
+  (cond
+    (ratio? n)  (str (double n))
+    (and (float? n) (== n (Math/rint n)) (< (Math/abs (double n)) 1e15)) (str (long n))
+    :else       (str n)))
+
+(defn eval-arithmetic
+  "Evaluate an arithmetic expression string using standard precedence.
+   Supports + - * /, parentheses, unary minus, integers and decimals.
+   Returns the result as a string; throws ExceptionInfo on malformed input."
+  [expr]
+  (let [tokens (tokenize (str expr))
+        [v j]  (parse-expr tokens 0)]
+    (when (< j (count tokens))
+      (throw (ex-info (str "unexpected token '" (get tokens j) "'") {})))
+    (format-number v)))
 
 (defn math-eval-tool
-  "Returns an AgentTool that evaluates a simple arithmetic expression."
+  "Returns an AgentTool that evaluates an arithmetic expression."
   []
   (reify AgentTool
     (getName [_] "math-eval")
-    (getDescription [_] "Evaluate a simple arithmetic expression consisting of integers and operators +, *, /. Example: \"2 + 3 * 4\"")
+    (getDescription [_] "Evaluate an arithmetic expression with standard operator precedence. Supports integers, decimals, parentheses and the operators +, -, *, /. Example: \"2 + 3 * 4\" returns 14.")
     (getParameters [_]
       {"type"       "object"
        "properties" {"expression" {"type"        "string"
-                                    "description" "Arithmetic expression with integers and operators +, *, /"}}
+                                    "description" "Arithmetic expression, e.g. \"(2 + 3) * 4 - 1.5\""}}
        "required"   ["expression"]})
     (callAsync [_ param]
-      (let [expr (get (.getInput param) "expression")
-            result (try
-                     (let [;; Tokenize: extract numbers and operators
-                           tokens (re-seq #"\d+|[+*/]" expr)
-                           ;; Validate: ensure only valid tokens
-                           valid? (every? #(or (re-matches #"\d+" %) (re-matches #"[+*/]" %)) tokens)]
-                       (if-not valid?
-                         (str "Error: invalid expression '" expr "'")
-                         (let [;; Parse and evaluate left-to-right (same precedence as clojure core math)
-                               eval-expr (fn eval-expr [tokens]
-                                           (loop [tok tokens
-                                                  result (Long/parseLong (first tokens))
-                                                  remaining (rest tokens)]
-                                             (if (empty? remaining)
-                                               result
-                                               (let [op (first remaining)
-                                                     next-val (Long/parseLong (second remaining))
-                                                     new-result (case op
-                                                                   "+" (+ result next-val)
-                                                                   "*" (* result next-val)
-                                                                   "/" (quot result next-val))]
-                                                 (recur (drop 2 remaining) new-result (drop 2 remaining))))))]
-                           (str (eval-expr tokens)))))
-                     (catch Exception e
-                       (str "Error evaluating expression: " (.getMessage e))))]
-        (Mono/just (ToolResultBlock/text result))))))
+      (let [expr (get (.getInput param) "expression")]
+        (text-result
+         (try
+           (eval-arithmetic expr)
+           (catch ArithmeticException e
+             (str "Error evaluating expression: " (.getMessage e)))
+           (catch Exception e
+             (str "Error: invalid expression '" expr "': " (.getMessage e)))))))))
+
+(defn all-tools
+  "Return a seq of every tool defined in this namespace."
+  []
+  [(weather-tool) (list-dir-tool) (read-file-tool)
+   (recursive-file-search-tool) (math-eval-tool)])
+```
+
+Here is a listing of **Clojure-AI-Book/source-code/AgentScope_ollama/src/agentscope/tool_use.clj**, which builds the model and agent and runs the example queries:
+
+```clojure
+(ns agentscope.tool-use
+  "Demonstrates AgentScope tool use with five tools:
+     - getWeather  – stub weather lookup
+     - list_dir    – list files in a directory
+     - read_file   – read a file's contents (with optional line limit)
+     - recursive-file-search – recursively search for files matching a string
+     - math-eval   – evaluate arithmetic expressions (+ - * / and parentheses)
+
+   The tools themselves live in the shared namespace agentscope.tools
+   (../AgentScope_common/src/agentscope/tools.clj) so that the Gemini and
+   Ollama editions of this example use identical tool code.
+
+   Ensure Ollama is running locally on http://localhost:11434 before running:
+     lein run -m agentscope.tool-use"
+  (:require [agentscope.tools :refer [weather-tool list-dir-tool read-file-tool
+                                      recursive-file-search-tool math-eval-tool]])
+  (:import [io.agentscope.core ReActAgent]
+           [io.agentscope.core.message Msg]
+           [io.agentscope.core.model OllamaChatModel]
+           [io.agentscope.core.tool Toolkit])
+  (:gen-class))
 
 (defn -main [& _args]
   ;; Build the Ollama chat model
@@ -345,7 +475,7 @@ Here is a listing of **Clojure-AI-Book/source-code/AgentScope_ollama/src/agentsc
                   (.baseUrl "http://localhost:11434")
                   (.build))
 
-          ;; Register all five tools via the AgentTool interface;
+          ;; Register all five tools via the AgentTool interface:
           ;; no @Tool / @ToolParam annotations required.
           toolkit (doto (Toolkit.)
                     (.registerAgentTool (weather-tool))
@@ -401,7 +531,8 @@ Here is a listing of **Clojure-AI-Book/source-code/AgentScope_ollama/src/agentsc
       (println (.getTextContent search-response))
       (println)
       (println "=== Math Eval Query ===")
-      (println (.getTextContent math-response))))
+      (println (.getTextContent math-response))
+      (shutdown-agents)))
 ```
 
 
@@ -443,7 +574,7 @@ I found a total of **3 .clj files** in the current directory and its subdirector
 These appear to be Clojure configuration, project management, and module file extensions.
 
 === Math Eval Query ===
-The value of `15 + 27 * 3` is **126**. (Multiplication takes precedence over addition.)
+The value of `15 + 27 * 3` is **96**. (Multiplication takes precedence over addition.)
 [HttpTransportFactory-ShutdownHook] INFO io.agentscope.core.model.transport.HttpTransportFactory - Shutting down 1 managed HttpTransport(s)
 ```
 

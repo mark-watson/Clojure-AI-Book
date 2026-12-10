@@ -1,5 +1,6 @@
 (ns ollama-api.core-test
   (:require [clojure.test :refer :all]
+            [clojure.data.json]
             [ollama-api.core :as ollama]))
 
 (def some-text
@@ -101,21 +102,42 @@
       (let [result (ollama/completions "test" {:model "custom-model"})]
         (is (= "Mocked with custom model" result))))))
 
+(defn- ndjson-stream [& objs]
+  (java.io.ByteArrayInputStream.
+   (.getBytes (apply str (map #(str (clojure.data.json/write-str %) "\n") objs)) "UTF-8")))
+
 (deftest completions-stream-test
-  (testing "Streaming completions"
-    (with-redefs [clj-http.client/post (fn [_ _]
-                                        {:status 200
-                                         :body ""})]
-      ;; Just verify it doesn't throw with valid input
-      (is (nil? (ollama/completions-stream "test prompt" (fn [_] nil)))))))
+  (testing "Streaming completions delivers each fragment and returns the full text"
+    (let [opts-seen (atom nil)
+          chunks (atom [])]
+      (with-redefs [clj-http.client/post (fn [_ opts]
+                                           (reset! opts-seen opts)
+                                           {:status 200
+                                            :body (ndjson-stream {:response "Hel" :done false}
+                                                                 {:response "lo" :done false}
+                                                                 {:response "" :done true})})]
+        (is (= "Hello" (ollama/completions-stream "test prompt" #(swap! chunks conj %))))
+        (is (= ["Hel" "lo"] @chunks))
+        (is (= :stream (:as @opts-seen)))
+        (is (true? (get (clojure.data.json/read-str (:body @opts-seen)) "stream")))))))
 
 (deftest chat-stream-test
-  (testing "Streaming chat"
-    (with-redefs [clj-http.client/post (fn [_ _]
-                                        {:status 200
-                                         :body ""})]
-      ;; Just verify it doesn't throw with valid input
-      (is (nil? (ollama/chat-stream [{:role :user :content "hello"}] (fn [_] nil)))))))
+  (testing "Streaming chat delivers each message fragment"
+    (let [chunks (atom [])]
+      (with-redefs [clj-http.client/post (fn [_ _]
+                                           {:status 200
+                                            :body (ndjson-stream {:message {:role "assistant" :content "Hi"} :done false}
+                                                                 {:message {:role "assistant" :content " there"} :done false}
+                                                                 {:message {:role "assistant" :content ""} :done true})})]
+        (is (= "Hi there" (ollama/chat-stream [{:role :user :content "hello"}] #(swap! chunks conj %))))
+        (is (= ["Hi" " there"] @chunks)))))
+  (testing "Streaming errors throw ex-info"
+    (with-redefs [clj-http.client/post (fn [_ _] {:status 404 :body (ndjson-stream {:error "model not found"})})]
+      (is (thrown? clojure.lang.ExceptionInfo
+                   (ollama/chat-stream [{:role :user :content "hello"}] identity))))
+    (with-redefs [clj-http.client/post (fn [_ _] {:status 200 :body (ndjson-stream {:error "model crashed"})})]
+      (is (thrown? clojure.lang.ExceptionInfo
+                   (ollama/completions-stream "x" identity))))))
 
 (defn test-all []
   (run-tests))

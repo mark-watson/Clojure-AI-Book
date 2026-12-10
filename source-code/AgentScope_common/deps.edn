@@ -1,0 +1,5 @@
+;; Shared AgentTool implementations used by ../AgentScope_gemini and
+;; ../AgentScope_ollama (via :local/root in deps.edn and :source-paths in
+;; project.clj).  The consuming project supplies the AgentScope dependency.
+{:paths ["src"]
+ :deps {io.agentscope/agentscope {:mvn/version "1.0.9"}}}
