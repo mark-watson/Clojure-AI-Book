@@ -20,4 +20,5 @@ moonshot.md
 AgentScope.md
 humble-ui.md
 Chess.md
+in_context_idioms.md
 conclusion.md

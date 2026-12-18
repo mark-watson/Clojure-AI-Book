@@ -25,4 +25,5 @@ This table maps each chapter file in `./manuscript` to its source code example d
 | `manuscript/moonshot.md` | `source-code/moonshot` |
 | `manuscript/AgentScope.md` | `source-code/AgentScope_gemini`<br>`source-code/AgentScope_ollama` |
 | `manuscript/humble-ui.md` | `source-code/humble-ui-app-dev` |
+| `manuscript/in_context_idioms.md` | `source-code/in_context_idioms` |
 | `manuscript/conclusion.md` | (none) |
