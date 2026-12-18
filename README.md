@@ -15,3 +15,5 @@ There are two example directories for using Google Gemini APIs:
 - `gemini_java_api`: newer example using Google's Java Gemini API with interop
 
 Note that `source-code/llm_bosquet` is included as supplementary example code demonstrating the Bosquet LLM library with Ollama.
+
+Note that `source-code/in_context_idioms` is included as supplementary example code demonstrating Clojure 1.13 map destructuring directives, `clojure.core/selector`, and information-oriented idioms inspired by Rich Hickey's Clojure/Conj 2026 keynote, *In Context*, and the notes in `Rich.md`.

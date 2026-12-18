@@ -9,7 +9,8 @@
 
 # Examples whose whole test suite runs offline with the Clojure CLI.
 OFFLINE_EXAMPLES := AgentScope_gemini AgentScope_ollama brave_search chess-game \
-                    docs_qa gemini_api moonshot ollama openai_api simple_rdf_sparql
+                    docs_qa gemini_api in_context_idioms moonshot ollama \
+                    openai_api simple_rdf_sparql
 
 TEST_EXAMPLES := $(patsubst %/test/,%,$(wildcard */test/))
 

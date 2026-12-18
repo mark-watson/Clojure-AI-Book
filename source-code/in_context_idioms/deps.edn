@@ -1,0 +1,4 @@
+{:paths ["src" "test"]
+ :deps {org.clojure/clojure {:mvn/version "1.13.0-alpha12"}}
+ :aliases
+ {:run {:main-opts ["-m" "in-context-idioms.core"]}}}
